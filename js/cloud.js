@@ -1,4 +1,4 @@
-// iCloud(CloudKit JS) 로그인과 가족 기록 받기. 웹은 읽기만 합니다 (6-1단계).
+// iCloud(CloudKit JS) 로그인, 가족 기록 받기·저장하기.
 //
 // 앱과 같은 구조:
 // - 만든 사람: 개인 저장소(private)의 'Family' 영역
@@ -9,6 +9,10 @@ const CLOUDKIT_SCRIPT = 'https://cdn.apple-cloudkit.com/ck/2/cloudkit.js';
 const ZONE_NAME = 'Family';
 
 let container = null;
+/** 받은 가족 영역 (저장할 때 씀) */
+let familyZone = null;
+/** 서버의 레코드 종류 이름 (Item 또는 item). 받은 레코드에서 그대로 씁니다. */
+let itemRecordType = 'Item';
 
 function loadScript() {
   if (window.CloudKit) return Promise.resolve();
@@ -123,6 +127,7 @@ function toItem(record) {
  */
 export async function fetchFamily(onProgress = () => {}) {
   const zone = await findZone();
+  familyZone = zone;
   if (!zone) return null;
 
   const items = new Map();
@@ -143,6 +148,7 @@ export async function fetchFamily(onProgress = () => {}) {
         continue;
       }
       if (type !== 'item') continue;
+      itemRecordType = record.recordType;
       const item = toItem(record);
       if (item) items.set(record.recordName, item);
     }
@@ -151,4 +157,54 @@ export async function fetchFamily(onProgress = () => {}) {
     if (!result.moreComing) break;
   }
   return { role: zone.role, items: [...items.values()] };
+}
+
+function textToBase64(text) {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+/**
+ * 기록을 저장·삭제합니다. 앱의 SyncCodec과 같은 모양(payload JSON)으로 올리면 아이폰 앱이 받아서 넣어요.
+ * @param saves [{ type, uuid, payload, isNew }]  isNew면 새로 만들고, 아니면 고침 (나중에 저장한 쪽이 남음)
+ * @param deletes ['종류.uuid', ...]
+ */
+export async function saveItems(saves, deletes = []) {
+  if (!familyZone) throw new Error('가족 기록 영역을 찾지 못했어요. 새로 받기를 눌러 주세요.');
+  const zoneID = familyZone.zoneID;
+  const toRecord = (item) => ({
+    recordType: itemRecordType,
+    recordName: `${item.type}.${item.uuid}`,
+    zoneID,
+    fields: { payload: { value: textToBase64(JSON.stringify(item.payload)), type: 'BYTES' } },
+  });
+  const creates = saves.filter((s) => s.isNew).map(toRecord);
+  const updates = saves.filter((s) => !s.isNew).map(toRecord);
+  const removes = deletes.map((recordName) => ({ recordName, zoneID }));
+
+  const batch = familyZone.database.newRecordsBatch({ zoneID });
+  if (creates.length) batch.create(creates);
+  if (updates.length) batch.forceUpdate(updates);
+  if (removes.length) batch.forceDelete(removes);
+  const response = await batch.commit();
+  check(response, '저장하기');
+}
+
+/** 책 표지(이미지 파일)를 올립니다. 실패해도 책 정보는 그대로 남아요. */
+export async function saveImage(type, uuid, blob) {
+  if (!familyZone) return;
+  const zoneID = familyZone.zoneID;
+  const response = await familyZone.database.newRecordsBatch({ zoneID }).forceUpdate([{
+    recordType: itemRecordType,
+    recordName: `${type}.${uuid}`,
+    zoneID,
+    fields: { image: { value: blob } },
+  }]).commit();
+  check(response, '표지 올리기');
+  const record = response.records?.[0];
+  return record?.fields?.image?.value?.downloadURL ?? null;
 }

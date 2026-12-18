@@ -54,7 +54,7 @@ export function render({ data, member }) {
     .filter((r) => r.member?.uuid === member.uuid && r.kind === 'reading' && r.status === 'reading')
     .sort((a, b) => lastActivityDate(b) - lastActivityDate(a));
   const reading = `
-    <section><h3>읽는 중</h3>
+    <section><h3 class="with-button">읽는 중 <button class="ghost" data-action="addRecord" data-kind="reading">+ 기록하기</button></h3>
       ${readingNow.length ? readingNow.map((r) => {
         const rate = progress(r);
         return `<button class="card row" data-action="openRecord" data-id="${r.uuid}">

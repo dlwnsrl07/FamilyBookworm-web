@@ -34,13 +34,14 @@ export function render({ data, member }) {
     <h3>${monthDayWeek(new Date())}</h3>
     <div class="card">
       ${today
-        ? `<button class="row" data-action="openNote" data-id="${today.uuid}"><span class="big ok">✓</span><div class="row-body"><b>오늘 노트</b><div class="sub">합계 ${durationText(today.totalMinutes)}</div></div></button>`
-        : `<div class="row"><span class="big">✎</span><div class="row-body"><b>오늘 노트가 아직 없어요</b><div class="sub">노트 쓰기는 아이폰 앱에서 할 수 있어요.</div></div></div>`}
+        ? `<button class="row" data-action="openNote" data-id="${today.uuid}"><span class="big ok">✓</span><div class="row-body"><b>오늘 노트</b><div class="sub">합계 ${durationText(today.totalMinutes)} · 눌러서 고치기</div></div></button>`
+        : `<button class="row" data-action="writeNote"><span class="big">✎</span><div class="row-body"><b>오늘 노트 쓰기</b><div class="sub">아직 오늘 노트가 없어요</div></div></button>`}
       <div class="labeled"><span>이번 달</span><span>${durationText(studyMinutes(data.notes, member, month))} · ${studyDays(data.notes, member, month)}일 공부</span></div>
     </div>`;
 
   return `<div class="page narrow">
     ${todayCard}
+    <button class="ghost wide" data-action="writeNote">+ 다른 날 노트 쓰기 (날짜를 골라요)</button>
     ${notes.length ? '' : `<div class="card sub">아직 쓴 학습노트가 없어요.</div>`}
     ${groups.map((g) => `
       <h3>${g.title} · ${durationText(g.notes.reduce((t, n) => t + n.totalMinutes, 0))}</h3>

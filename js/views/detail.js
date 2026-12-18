@@ -3,7 +3,7 @@ import { esc, num, durationText, longDate } from '../util.js';
 import { languageInfo, kindInfo, statusInfo, progress, seriesText, totalPages, totalMinutes, memberDisplayName, RATING_TEXT } from '../model.js';
 import { cover, progressBar, stars, progressText } from './common.js';
 
-export function recordDetail(record) {
+export function recordDetail(record, { editable = false } = {}) {
   const book = record.book;
   const rate = progress(record);
   const classification = book ? [
@@ -40,6 +40,7 @@ export function recordDetail(record) {
       ${record.finishedDate ? `<div class="labeled"><span>완료일</span><span>${longDate(record.finishedDate)}</span></div>` : ''}
     </div>
 
+    ${editable && record.book ? `<button class="primary wide" data-action="addSession" data-id="${record.uuid}">+ 오늘 ${record.kind === 'reading' ? '읽은 쪽' : '들은 시간'} 기록하기</button>` : ''}
     <h3>${record.kind === 'backgroundListening' ? '평가' : '상태와 평가'}</h3>
     <div class="list">
       ${record.kind !== 'backgroundListening' ? `<div class="labeled"><span>상태</span><span>${statusInfo(record.status).label}</span></div>` : ''}
@@ -54,7 +55,7 @@ export function recordDetail(record) {
           <span class="right">${isReading
             ? `<b>${x.pages}쪽</b>${x.endPage > 0 ? `<div class="sub">${x.startPage} ~ ${x.endPage}쪽</div>` : ''}`
             : `<b>${durationText(x.minutes)}</b>`}</span>
+          ${editable ? `<button class="icon danger" data-action="deleteSession" data-record="${record.uuid}" data-id="${x.uuid}" title="이 날 기록 지우기" aria-label="지우기">✕</button>` : ''}
         </div>`).join('') : '<div class="sub">날짜별 기록이 없어요.</div>'}
-    </div>
-    <p class="sub">기록을 고치거나 더하는 것은 아이폰 앱에서 할 수 있어요.</p>`;
+    </div>`;
 }

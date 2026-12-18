@@ -10,14 +10,23 @@ import * as study from './views/study.js';
 import * as stats from './views/stats.js';
 import * as challenge from './views/challenge.js';
 import { recordDetail } from './views/detail.js';
+import * as forms from './views/forms.js';
+import * as edit from './edit.js';
+import { searchBooks, fetchCover } from './books.js';
+import { noteFor } from './stats.js';
 
 const VIEWS = { home, bookworm, study, stats, challenge };
 const TITLES = { home: '홈', bookworm: '책벌레', study: '학습노트', stats: '통계', challenge: '도전' };
 
 const app = {
   data: null,
+  /** iCloud에서 받은 원본 항목 ('종류.uuid' → { type, uuid, payload, imageURL }) */
+  items: new Map(),
+  /** 지금 열린 창 (다시 그릴 때 씀) */
+  sheet: null,
   role: null,
   sample: false,
+  config: null,
   tab: localStorage.getItem('tab') || 'home',
   memberID: localStorage.getItem('selectedMemberID') || '',
   states: {
@@ -66,6 +75,7 @@ async function start() {
     return;
   }
   const config = await loadConfig();
+  app.config = config;
   if (!config.apiToken) {
     showGate(`
       <h2>아직 iCloud 연결 설정이 안 됐어요</h2>
@@ -109,7 +119,7 @@ async function loadFamily() {
       return;
     }
     app.role = result.role;
-    app.data = buildData(result.items);
+    setItems(result.items);
     showApp();
   } catch (error) {
     showError(error);
@@ -119,8 +129,127 @@ async function loadFamily() {
 function useSample() {
   app.sample = true;
   app.role = 'sample';
-  app.data = buildData(sampleItems());
+  setItems(sampleItems());
   showApp();
+}
+
+function setItems(items) {
+  app.items = new Map(items.map((item) => [`${item.type}.${String(item.uuid).toUpperCase()}`, { ...item, uuid: String(item.uuid).toUpperCase() }]));
+  app.data = buildData([...app.items.values()]);
+}
+
+// ── 저장 ──
+
+let toastTimer;
+function toast(text) {
+  const el = $('toast');
+  // 창이 열려 있으면 창 위에 보이도록 창 안으로 옮김
+  const parent = $('sheet').open ? $('sheet') : document.body;
+  if (el.parentElement !== parent) parent.appendChild(el);
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 2600);
+}
+
+function formError(form, text) {
+  const el = (form ?? $('sheet-body')).querySelector('.form-error');
+  if (el) {
+    el.textContent = text;
+    el.hidden = !text;
+    if (text) el.scrollIntoView({ block: 'nearest' });
+  } else if (text) {
+    alert(text);
+  }
+}
+
+/**
+ * 바뀐 것을 iCloud에 올리고 화면 데이터에 반영합니다. (샘플은 이 화면에서만 바뀜)
+ * @param change edit.js가 만든 { saves, deletes } 또는 { error }
+ */
+async function commit(change, form = null) {
+  if (change.error) {
+    formError(form, change.error);
+    return false;
+  }
+  const button = form?.querySelector('button[type="submit"]');
+  const label = button?.textContent;
+  if (button) { button.disabled = true; button.textContent = '저장하는 중…'; }
+  try {
+    if (!app.sample) await cloud.saveItems(change.saves, change.deletes);
+  } catch (error) {
+    console.error(error);
+    formError(form, `저장하지 못했어요. ${error?.message ?? error}\n인터넷 연결을 확인하고 다시 눌러 주세요.`);
+    return false;
+  } finally {
+    if (button) { button.disabled = false; button.textContent = label; }
+  }
+  for (const item of change.saves) {
+    const key = `${item.type}.${item.uuid}`;
+    const old = app.items.get(key);
+    app.items.set(key, { type: item.type, uuid: item.uuid, payload: item.payload, imageURL: item.imageURL ?? old?.imageURL ?? null });
+  }
+  for (const key of change.deletes) app.items.delete(key);
+  app.data = buildData([...app.items.values()]);
+  render();
+  toast(app.sample ? '샘플이라 이 화면에서만 바뀌어요 (iCloud에 저장 안 함)' : '저장했어요. 아이폰 앱을 열면 함께 보여요.');
+  return true;
+}
+
+function closeSheet() {
+  app.sheet = null;
+  $('sheet').close();
+}
+
+function ctx() {
+  return { data: app.data, member: currentMember() };
+}
+
+function showSheet(sheet) {
+  app.sheet = sheet;
+  let html = '';
+  switch (sheet.type) {
+    case 'pick': html = forms.pickBook(ctx(), sheet.kind); break;
+    case 'entry': {
+      const book = app.data.books.find((b) => b.uuid === sheet.bookID);
+      if (!book) { closeSheet(); return; }
+      html = forms.entryForm(ctx(), { book, kind: sheet.kind, memberID: sheet.memberID });
+      break;
+    }
+    case 'book': html = forms.bookForm(ctx(), sheet); break;
+    case 'record': {
+      const record = app.data.records.find((r) => r.uuid === sheet.id);
+      if (!record) { closeSheet(); return; }
+      html = recordDetail(record, { editable: true }) + forms.recordEditor(record);
+      break;
+    }
+    case 'note': html = forms.noteForm(ctx(), sheet); break;
+    case 'goal': {
+      const goal = sheet.id ? app.data.goals.find((g) => g.uuid === sheet.id) : null;
+      html = forms.goalForm(ctx(), { goal });
+      break;
+    }
+    default: return;
+  }
+  openSheet(html);
+}
+
+function openNoteSheet(memberID, date) {
+  const member = app.data.members.find((m) => m.uuid === memberID) ?? currentMember();
+  const note = noteFor(member, date, app.data.notes);
+  showSheet({ type: 'note', memberID: member.uuid, date: note?.date ?? edit.dayFromInput(edit.dateInputValue(date)), note });
+}
+
+/** 새 책 등록 창의 칸들을 읽어 둠 (언어를 바꾸거나 다시 그릴 때) */
+function readBookDraft(form) {
+  const f = new FormData(form);
+  const draft = {};
+  for (const key of ['title', 'series', 'volume', 'author', 'publisher', 'pageCount', 'audioMinutes', 'isbn', 'levelID', 'genreID', 'thumbnail', 'language']) {
+    draft[key] = f.get(key) ?? '';
+  }
+  draft.isMedia = f.get('isMedia') === 'on';
+  draft.fromSearch = f.get('fromSearch') === '1';
+  return draft;
 }
 
 // ── 앱 화면 ──
@@ -173,10 +302,13 @@ function render() {
 }
 
 function openSheet(html) {
-  $('sheet-body').innerHTML = html;
   const sheet = $('sheet');
+  const same = sheet.open && app.sheet && $('sheet-body').dataset.type === app.sheet.type;
+  const scroll = sheet.scrollTop;
+  $('sheet-body').innerHTML = html;
+  $('sheet-body').dataset.type = app.sheet?.type ?? '';
   if (!sheet.open) sheet.showModal();
-  sheet.scrollTop = 0;
+  sheet.scrollTop = same ? scroll : 0;
 }
 
 function parseValue(raw) {
@@ -193,7 +325,7 @@ const actions = {
   tab(el) {
     app.tab = el.dataset.tab;
     localStorage.setItem('tab', app.tab);
-    $('sheet').close();
+    closeSheet();
     render();
     window.scrollTo(0, 0);
   },
@@ -232,12 +364,109 @@ const actions = {
     render();
   },
   openRecord(el) {
-    const record = app.data.records.find((r) => r.uuid === el.dataset.id);
-    if (record) openSheet(recordDetail(record));
+    showSheet({ type: 'record', id: el.dataset.id });
   },
   openNote(el) {
     const note = app.data.notes.find((n) => n.uuid === el.dataset.id);
-    if (note) openSheet(study.noteDetail(note));
+    if (note) showSheet({ type: 'note', memberID: note.member?.uuid ?? currentMember().uuid, date: note.date, note });
+  },
+
+  // ── 기록 입력 ──
+  addRecord(el) {
+    showSheet({ type: 'pick', kind: el.dataset.kind || app.states.bookworm.kind || 'reading' });
+  },
+  pickBook(el) {
+    showSheet({ type: 'entry', bookID: el.dataset.id, kind: el.dataset.kind, memberID: currentMember().uuid });
+  },
+  addSession(el) {
+    const record = app.data.records.find((r) => r.uuid === el.dataset.id);
+    if (record?.book) showSheet({ type: 'entry', bookID: record.book.uuid, kind: record.kind, memberID: record.member?.uuid ?? currentMember().uuid });
+  },
+  entryMember(el) {
+    const form = el.closest('form');
+    showSheet({ ...app.sheet, memberID: el.value });
+    if (form) formError(null, '');
+  },
+  newBook(el) {
+    showSheet({ type: 'book', kind: el.dataset.kind, draft: {}, results: null, query: '' });
+  },
+  backToPick(el) {
+    showSheet({ type: 'pick', kind: el.dataset.kind });
+  },
+  useResult(el) {
+    const result = app.sheet?.results?.[Number(el.dataset.index)];
+    if (!result) return;
+    const form = $('sheet-body').querySelector('form[data-submit="saveBook"]');
+    const old = form ? readBookDraft(form) : {};
+    const series = old.series ?? '';
+    const level = edit.inheritedLevel(app.data.books, series, result.language);
+    showSheet({ ...app.sheet, results: null, draft: {
+      ...old, title: result.title, author: result.author, publisher: result.publisher,
+      pageCount: result.pageCount || '', isbn: result.isbn, language: result.language,
+      thumbnail: result.thumbnail, fromSearch: true, levelID: level?.uuid ?? old.levelID ?? '',
+    } });
+  },
+  async deleteSession(el) {
+    const record = app.data.records.find((r) => r.uuid === el.dataset.record);
+    const session = record?.sessions.find((x) => x.uuid === el.dataset.id);
+    if (!session || !confirm('이 날의 기록을 지울까요?')) return;
+    if (await commit(edit.deleteSession(session))) showSheet({ type: 'record', id: record.uuid });
+  },
+  async deleteRecord(el) {
+    const record = app.data.records.find((r) => r.uuid === el.dataset.id);
+    if (!record || !confirm('이 기록을 삭제할까요?\n날짜별 기록도 함께 삭제돼요. 책장의 책 정보는 남아 있어요.')) return;
+    if (await commit(edit.deleteRecord(record), el.closest('form'))) closeSheet();
+  },
+
+  // ── 학습노트 ──
+  writeNote(el) {
+    openNoteSheet(currentMember().uuid, el.dataset.date ? new Date(Number(el.dataset.date)) : new Date());
+  },
+  noteReload(el) {
+    const form = el.closest('form');
+    const f = new FormData(form);
+    const date = edit.dayFromInput(f.get('date'));
+    if (date) openNoteSheet(f.get('member'), date);
+  },
+  async deleteNote(el) {
+    const note = app.data.notes.find((n) => n.uuid === el.dataset.id);
+    if (!note || !confirm('이 날의 학습노트를 삭제할까요?')) return;
+    if (await commit(edit.deleteNote(note), el.closest('form'))) closeSheet();
+  },
+
+  // ── 도전 ──
+  newGoal() {
+    showSheet({ type: 'goal', id: null });
+  },
+  editGoal(el) {
+    showSheet({ type: 'goal', id: el.dataset.id });
+  },
+  goalMetric(el) {
+    const form = el.closest('form');
+    form.querySelector('.goal-scope').hidden = el.value === 'studyMinutes';
+    form.querySelector('.goal-unit').textContent = { pages: '쪽', books: '권' }[el.value] ?? '분';
+  },
+  goalPeriod(el) {
+    const form = el.closest('form');
+    const now = new Date();
+    let start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    let end;
+    if (el.dataset.period === 'month') {
+      start = new Date(now.getFullYear(), now.getMonth(), 1);
+      end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    } else if (el.dataset.period === 'year') {
+      start = new Date(now.getFullYear(), 0, 1);
+      end = new Date(now.getFullYear(), 11, 31);
+    } else {
+      end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 29);
+    }
+    form.startDate.value = edit.dateInputValue(start);
+    form.endDate.value = edit.dateInputValue(end);
+  },
+  async deleteGoal(el) {
+    const goal = app.data.goals.find((g) => g.uuid === el.dataset.id);
+    if (!goal || !confirm('이 도전을 삭제할까요?')) return;
+    if (await commit(edit.deleteGoal(goal), el.closest('form'))) closeSheet();
   },
   period(el) {
     const ctx = { data: app.data, member: currentMember(), state: app.states.stats };
@@ -246,7 +475,7 @@ const actions = {
     else render();
   },
   closeSheet() {
-    $('sheet').close();
+    closeSheet();
   },
   refresh() {
     loadFamily();
@@ -291,9 +520,128 @@ document.addEventListener('input', (event) => {
   searchTimer = setTimeout(render, 150);
 });
 
+// ── 입력 창 저장 ──
+
+const submits = {
+  async saveEntry(form) {
+    const f = new FormData(form);
+    const member = app.data.members.find((m) => m.uuid === f.get('member'));
+    const book = app.data.books.find((b) => b.uuid === form.dataset.book);
+    const change = edit.saveEntry(app.data, {
+      member, book, kind: form.dataset.kind, date: edit.dayFromInput(f.get('date')),
+      startPage: f.get('startPage') ?? '', endPage: f.get('endPage') ?? '', minutes: f.get('minutes') ?? '',
+      audioLength: f.get('audioLength') ?? '', status: f.get('status') ?? 'reading',
+      rating: f.get('rating'), review: f.get('review'),
+    });
+    if (await commit(change, form)) closeSheet();
+  },
+  async searchBook(form) {
+    const query = new FormData(form).get('query');
+    const bookForm = $('sheet-body').querySelector('form[data-submit="saveBook"]');
+    const draft = bookForm ? readBookDraft(bookForm) : {};
+    showSheet({ ...app.sheet, draft, query, searching: true });
+    try {
+      const results = await searchBooks(query, app.config?.googleBooksApiKey ?? '');
+      showSheet({ ...app.sheet, draft, query, searching: false, results });
+    } catch (error) {
+      showSheet({ ...app.sheet, draft, query, searching: false, results: [] });
+      formError(null, String(error?.message ?? error));
+    }
+  },
+  async saveBook(form) {
+    const draft = readBookDraft(form);
+    const result = edit.saveBook(app.data, draft);
+    if (result.error) {
+      formError(form, result.error);
+      return;
+    }
+    if (!(await commit(result, form))) return;
+    // 표지: 찾은 책이면 표지 이미지를 함께 올려 봄 (안 되면 아이폰 앱에서 넣으면 돼요)
+    if (draft.thumbnail) {
+      const key = `Book.${result.book.uuid}`;
+      const item = app.items.get(key);
+      if (item) item.imageURL = draft.thumbnail;
+      if (!app.sample) {
+        const blob = await fetchCover(draft.thumbnail);
+        if (blob) {
+          try {
+            const url = await cloud.saveImage('Book', result.book.uuid, blob);
+            if (url && item) item.imageURL = url;
+          } catch (error) {
+            console.warn('표지 올리기 실패', error);
+          }
+        }
+      }
+      app.data = buildData([...app.items.values()]);
+    }
+    showSheet({ type: 'entry', bookID: result.book.uuid, kind: form.dataset.kind, memberID: currentMember().uuid });
+  },
+  async updateRecord(form) {
+    const record = app.data.records.find((r) => r.uuid === form.dataset.id);
+    if (!record) return;
+    const f = new FormData(form);
+    if (await commit(edit.updateRecord(record, { status: f.get('status'), rating: f.get('rating'), review: f.get('review') }), form)) {
+      showSheet({ type: 'record', id: record.uuid });
+    }
+  },
+  async saveNote(form) {
+    const f = new FormData(form);
+    const member = app.data.members.find((m) => m.uuid === f.get('member'));
+    const date = edit.dayFromInput(f.get('date'));
+    const note = member && date ? noteFor(member, date, app.data.notes) : null;
+    const values = {};
+    for (const category of app.data.categories) {
+      values[category.uuid] = { minutes: f.get(`min-${category.uuid}`) ?? '', comment: f.get(`com-${category.uuid}`) ?? '' };
+    }
+    if (await commit(edit.saveNote(app.data, { member, date, note, values, memo: f.get('memo') }), form)) closeSheet();
+  },
+  async saveGoal(form) {
+    const f = new FormData(form);
+    const goal = form.dataset.id ? app.data.goals.find((g) => g.uuid === form.dataset.id) : null;
+    const change = edit.saveGoal({
+      goal, member: app.data.members.find((m) => m.uuid === f.get('member')),
+      title: f.get('title'), metric: f.get('metric'), scope: f.get('scope') ?? 'all', target: f.get('target'),
+      startDate: edit.dayFromInput(f.get('startDate')), endDate: edit.dayFromInput(f.get('endDate')),
+    });
+    if (await commit(change, form)) closeSheet();
+  },
+};
+
+document.addEventListener('submit', (event) => {
+  const form = event.target.closest('form[data-submit]');
+  if (!form) return;
+  event.preventDefault();
+  formError(form, '');
+  submits[form.dataset.submit]?.(form);
+});
+
+// 새 책 등록: 언어를 바꾸면 그 언어의 책단계로, 시리즈를 쓰면 책단계 이어받기
+document.addEventListener('change', (event) => {
+  const form = event.target.closest('form[data-submit="saveBook"]');
+  if (!form || !app.sheet || app.sheet.type !== 'book') return;
+  const name = event.target.name;
+  if (name !== 'language' && name !== 'series') return;
+  const draft = readBookDraft(form);
+  const level = edit.inheritedLevel(app.data.books, draft.series, draft.language);
+  if (level) draft.levelID = level.uuid;
+  else if (name === 'language') draft.levelID = '';
+  showSheet({ ...app.sheet, draft });
+});
+
+// 책 고르기 창: 찾는 글자로 목록 거르기
+document.addEventListener('input', (event) => {
+  const el = event.target.closest('[data-filter]');
+  if (!el) return;
+  const words = el.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  $('sheet-body').querySelectorAll(`.${el.dataset.filter} [data-search]`).forEach((row) => {
+    row.hidden = !words.every((w) => row.dataset.search.includes(w));
+  });
+});
+
 // 창 바깥(어두운 부분)을 누르면 닫기
 $('sheet').addEventListener('click', (event) => {
-  if (event.target === $('sheet')) $('sheet').close();
+  if (event.target === $('sheet')) closeSheet();
 });
+$('sheet').addEventListener('close', () => { app.sheet = null; });
 
 start().catch(showError);

@@ -56,6 +56,7 @@ export function render({ data, member, state: s }) {
 
   return `<div class="page narrow">
     ${segmented('kind', KINDS.map((k) => [k.id, k.label]), s.kind)}
+    <button class="primary wide add-button" data-action="addRecord" data-kind="${s.kind}">+ ${kind.label} 기록하기</button>
     <div class="card">
       <div class="sub b">${esc(member.name)}의 전체 ${kind.label}</div>
       <div class="two">${totalsRow}</div>
