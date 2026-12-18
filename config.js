@@ -6,4 +6,7 @@ export const CONFIG = {
   containerIdentifier: 'iCloud.com.jk.FamilyBookworm',
   apiToken: 'e35beb450b6b217d079c9d067f4ec7938ce1e7fe1047bf2a1ac41f9614b8b3f0',
   environment: 'production',
+  // (선택) 새 책 찾기용 Google Books API 키. 웹 주소(https://dlwnsrl07.github.io/*)로 제한한 키만 넣으세요.
+  // 비워 두면 키 없이 찾는데, 키 없는 사용량이 자주 막혀서 그때는 Open Library로 찾아요.
+  googleBooksApiKey: 'AIzaSyCzjz22uz-OF4nygjhMPIPSu7rCsMbkSj0',
 };
