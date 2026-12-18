@@ -49,9 +49,14 @@ function showGate(html, { signIn = false } = {}) {
 
 function showError(error) {
   console.error(error);
+  const text = String(error?.message ?? error?._reason ?? error);
+  const code = error?.code ?? error?._ckErrorCode ?? '';
+  const hint = /AUTHENTICATION_FAILED|API Token/i.test(`${code} ${text}`)
+    ? '<p>API 토큰이 맞지 않아요. CloudKit 콘솔에서 <b>Production</b> 환경으로 만든 토큰인지, 허용 주소가 이 사이트인지 확인해 주세요. (docs/WEB_GUIDE.md 1번)</p>'
+    : '';
   showGate(`
     <h2>가족 기록을 불러오지 못했어요</h2>
-    <p class="error">${esc(error?.message ?? error)}</p>
+    <p class="error">${esc(text)}</p>${hint}
     <p><button class="primary" data-action="reload">다시 시도</button></p>`);
 }
 

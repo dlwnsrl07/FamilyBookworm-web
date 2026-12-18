@@ -4,6 +4,6 @@
 // 가족 기록은 Apple ID로 로그인한 가족만 볼 수 있어요.
 export const CONFIG = {
   containerIdentifier: 'iCloud.com.jk.FamilyBookworm',
-  apiToken: 'a793fc929c7e50a882a42fadf50849be03a9ba19aa68d9fc6ed9de8e3532a7b6',
+  apiToken: 'e35beb450b6b217d079c9d067f4ec7938ce1e7fe1047bf2a1ac41f9614b8b3f0',
   environment: 'production',
 };
