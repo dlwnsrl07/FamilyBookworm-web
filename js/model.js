@@ -72,6 +72,8 @@ export function buildData(items) {
     categories.set(uuid, {
       uuid, name: p.name ?? '', icon: p.icon ?? '', sortOrder: p.sortOrder ?? 0,
       isHidden: !!p.isHidden, link: p.linkRaw ?? 'none',
+      // 이 영역을 쓰는 멤버 (비어 있으면 모두)
+      memberIDs: String(p.memberIDsRaw ?? '').split(',').map((x) => x.trim().toUpperCase()).filter(Boolean),
     });
   }
   const members = new Map();

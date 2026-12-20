@@ -278,9 +278,11 @@ export function saveBook(data, input) {
 // ── 학습노트 (StudyNoteFormView) ──
 
 /** 노트에 보일 영역: 숨기지 않았거나 이 노트에 이미 쓴 영역 */
-export function visibleCategories(data, note) {
+/** 보여줄 영역: 숨기지 않고 이 멤버가 쓰는 영역 + 이 노트에 기록이 있는 영역 (앱 StudyNoteFormView와 같음) */
+export function visibleCategories(data, note, member) {
   const used = new Set((note?.entries ?? []).map((e) => e.category?.uuid).filter(Boolean));
-  return data.categories.filter((c) => !c.isHidden || used.has(c.uuid));
+  const usedBy = (c) => !member || !c.memberIDs?.length || c.memberIDs.includes(member.uuid);
+  return data.categories.filter((c) => (!c.isHidden && usedBy(c)) || used.has(c.uuid));
 }
 
 /**
@@ -292,7 +294,7 @@ export function saveNote(data, input) {
   const day = startOfDay(input.date);
   const memo = String(input.memo ?? '').trim();
   const filled = [];
-  for (const category of visibleCategories(data, note)) {
+  for (const category of visibleCategories(data, note, input.member)) {
     const value = input.values[category.uuid] ?? {};
     const minutes = Math.max(0, Number(value.minutes) || 0);
     const comment = String(value.comment ?? '').trim();

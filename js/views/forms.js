@@ -203,7 +203,7 @@ export function recordEditor(record) {
 export function noteForm(ctx, { memberID, date, note }) {
   const { data } = ctx;
   const member = data.members.find((m) => m.uuid === memberID) ?? ctx.member;
-  const categories = visibleCategories(data, note);
+  const categories = visibleCategories(data, note, member);
   const entryFor = (category) => note?.entries.find((e) => e.category?.uuid === category.uuid);
   const total = note?.totalMinutes ?? 0;
 
@@ -227,7 +227,7 @@ export function noteForm(ctx, { memberID, date, note }) {
             </div>
             <input name="com-${c.uuid}" value="${esc(entry?.comment ?? '')}" placeholder="코멘트 (선택)">
           </div>`;
-        }).join('') : '<div class="entry sub">학습노트 영역이 없어요. 아이폰 앱의 설정에서 추가해 주세요.</div>'}
+        }).join('') : '<div class="entry sub">이 멤버가 쓰는 학습노트 영역이 없어요. 아이폰 앱의 설정에서 정해 주세요.</div>'}
       </div>
       <h3>메모</h3>
       <textarea name="memo" rows="3" placeholder="오늘의 메모 (선택)">${esc(note?.memo ?? '')}</textarea>

@@ -263,3 +263,37 @@ export function goalProgress(goal, data, now = new Date()) {
 }
 
 export { yearInterval };
+
+// ── 기록한 날 (홈의 연속 기록·이번 주, 앱 ActivityStats와 같음) ──
+
+/** 멤버가 기록한 날들 (하루 시작 시각의 숫자) */
+export function activeDays(data, member) {
+  const days = new Set();
+  for (const r of data.records) {
+    if (r.member?.uuid !== member.uuid || r.status === 'cancelled') continue;
+    for (const s of r.sessions) if (s.pages > 0 || s.minutes > 0) days.add(startOfDay(s.date).getTime());
+  }
+  for (const n of data.notes) {
+    if (n.member?.uuid === member.uuid && n.totalMinutes > 0) days.add(startOfDay(n.date).getTime());
+  }
+  return days;
+}
+
+/** 오늘(오늘 기록이 없으면 어제)부터 거꾸로 이어진 기록한 날 수 */
+export function streak(days, now = new Date()) {
+  let day = startOfDay(now);
+  if (!days.has(day.getTime())) day = addDays(day, -1);
+  let count = 0;
+  while (days.has(day.getTime())) {
+    count += 1;
+    day = addDays(day, -1);
+  }
+  return count;
+}
+
+/** 이번 주 월요일~일요일 */
+export function thisWeek(now = new Date()) {
+  const today = startOfDay(now);
+  const monday = addDays(today, -((today.getDay() + 6) % 7));
+  return Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+}
