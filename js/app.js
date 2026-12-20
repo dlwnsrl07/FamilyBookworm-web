@@ -591,7 +591,9 @@ const submits = {
     const note = member && date ? noteFor(member, date, app.data.notes) : null;
     const values = {};
     for (const category of app.data.categories) {
-      values[category.uuid] = { minutes: f.get(`min-${category.uuid}`) ?? '', comment: f.get(`com-${category.uuid}`) ?? '' };
+      // 입력은 시간·분, 저장은 분 하나로
+      const minutes = (Number(f.get(`hr-${category.uuid}`)) || 0) * 60 + (Number(f.get(`min-${category.uuid}`)) || 0);
+      values[category.uuid] = { minutes, comment: f.get(`com-${category.uuid}`) ?? '' };
     }
     if (await commit(edit.saveNote(app.data, { member, date, note, values, memo: f.get('memo') }), form)) closeSheet();
   },

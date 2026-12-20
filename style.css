@@ -192,6 +192,12 @@ form input:focus, form select:focus, form textarea:focus { outline: none; border
 form textarea { width: 100%; resize: vertical; margin: 6px 0 4px; }
 form .card > textarea:last-child { margin-bottom: 0; }
 form input[type="number"] { width: 90px; text-align: right; }
+form .hm input[type="number"] { width: 56px; }
+.study-entry .field-row { gap: 8px; }
+@media (max-width: 480px) {
+  form .hm input[type="number"] { width: 44px; padding-left: 4px; padding-right: 6px; }
+  .study-entry .field-row { gap: 4px; }
+}
 form .labeled input[type="date"] { min-width: 150px; }
 .field { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--sub); flex: 1; margin: 6px 0; }
 .field input { width: 100%; color: var(--text); }

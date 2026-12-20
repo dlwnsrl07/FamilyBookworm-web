@@ -222,7 +222,8 @@ export function noteForm(ctx, { memberID, date, note }) {
           return `<div class="entry study-entry">
             <div class="field-row">
               <b class="grow">${esc(c.name)}</b>
-              <label><input type="number" min="0" max="1440" inputmode="numeric" name="min-${c.uuid}" value="${entry?.minutes || ''}" placeholder="0"> 분</label>
+              <label class="hm"><input type="number" min="0" max="24" inputmode="numeric" name="hr-${c.uuid}" value="${entry?.minutes ? Math.floor(entry.minutes / 60) : ''}" placeholder="0"> 시간</label>
+              <label class="hm"><input type="number" min="0" inputmode="numeric" name="min-${c.uuid}" value="${entry?.minutes ? entry.minutes % 60 : ''}" placeholder="0"> 분</label>
             </div>
             <input name="com-${c.uuid}" value="${esc(entry?.comment ?? '')}" placeholder="코멘트 (선택)">
           </div>`;
