@@ -37,7 +37,7 @@ export function sampleItems() {
   });
 
   const categories = [];
-  ['영어 흘려듣기', '영어 집중듣기', '영어책 읽기', '한글책 읽기', '수학', '기타 활동'].forEach((name, i) => {
+  ['영어 흘려듣기', '영어 집중듣기', '영어책 읽기', '한글책 읽기', '수학', '학원', '기타 활동'].forEach((name, i) => {
     categories.push({ id: add('StudyCategory', { name, icon: 'star', sortOrder: i, isDefault: true, isHidden: false, linkRaw: 'none' }), name });
   });
 

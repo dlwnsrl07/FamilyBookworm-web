@@ -32,7 +32,7 @@ const app = {
   states: {
     home: {},
     bookworm: { ...bookworm.initialState },
-    study: {},
+    study: study.initialState(),
     stats: { ...stats.initialState },
     challenge: { ...challenge.initialState },
   },

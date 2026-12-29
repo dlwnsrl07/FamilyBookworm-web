@@ -4,6 +4,7 @@ import { LANGUAGES, METRICS, languageInfo } from '../model.js';
 import {
   value, metricText, breakdown, readingYears, contributingRecords,
   studyMinutes, studyByCategory, studyDaily, studyYears, dailyAverage, studyDays,
+  STUDY_SUBJECTS, matchesSubject, subjectTotals,
 } from '../stats.js';
 import { barChart, legend, hBars, SERIES_COLORS } from '../charts.js';
 import { segmented, recordRow } from './common.js';
@@ -181,6 +182,7 @@ function studyStats(ctx) {
     </div>
     <h3>${s.range === 'monthly' ? `${s.year}년 ${s.month}월` : '전체 기간'}</h3>
     <div class="card">${summary}<div class="sub">일 평균 = 기간 합계 ÷ 그 기간의 날 수 (오늘까지)</div></div>
+    ${STUDY_SUBJECTS.map((x) => subjectCard(ctx, x, monthIv)).join('')}
     <h3>${s.compare ? '가족' : esc(member.name)} ${s.range === 'monthly' ? `${s.year}년 월별` : '년도별'} 학습 시간</h3>
     <div class="card">
       ${s.range === 'monthly' ? yearStepper(s) : ''}
@@ -191,6 +193,35 @@ function studyStats(ctx) {
     ${daily}
     <h3>${s.compare ? '가족 전체' : esc(member.name)} · ${s.range === 'monthly' ? `${s.month}월` : '전체 기간'} 영역별 비율</h3>
     <div class="card">${ratio}</div>`;
+}
+
+/** 과목(수학·학원) 카드: 하루 평균을 크게, 한 날 평균·합계 */
+function subjectCard(ctx, subject, monthIv) {
+  const { data, state: s } = ctx;
+  const notes = data.notes;
+  const monthly = s.range === 'monthly';
+  const title = `<h3>${subject.label} 시간 · ${monthly ? `${s.year}년 ${s.month}월` : '올해'}</h3>`;
+  const exists = data.categories.some((c) => matchesSubject(subject, c.name))
+    || subjectTotals(subject, notes, null, null).minutes > 0;
+  if (!exists) {
+    return `${title}<div class="card sub">아이폰 앱의 설정 → 학습노트 영역에서 이름에 '${subject.label}'이 들어간 영역을 추가하면 여기에 시간이 나와요.</div>`;
+  }
+  const interval = monthly ? monthIv : yearInterval(now.getFullYear());
+  const rows = chartMembers(ctx).map((m) => {
+    const t = subjectTotals(subject, notes, m, interval);
+    const wide = subjectTotals(subject, notes, m, monthly ? yearInterval(s.year) : null);
+    return `<div class="summary">
+      ${s.compare ? `<b>${esc(m.name)}</b>` : ''}
+      <div class="labeled"><span>하루 평균</span><b class="subject-average" style="color:${subject.color}">${durationText(t.dailyAverage)}</b></div>
+      <div class="labeled"><span>한 날 평균</span><span>${durationText(t.activeDayAverage)}</span></div>
+      <div class="labeled"><span>합계</span><span>${durationText(t.minutes)} · ${t.days}일</span></div>
+      ${monthly
+        ? `<div class="labeled"><span>${s.year}년 하루 평균</span><span>${durationText(wide.dailyAverage)}</span></div>
+      <div class="labeled"><span>${s.year}년 합계</span><span>${durationText(wide.minutes)}</span></div>`
+        : `<div class="labeled"><span>전체 기간 합계</span><span>${durationText(wide.minutes)}</span></div>`}
+    </div>`;
+  }).join('');
+  return `${title}<div class="card">${rows}<div class="sub">하루 평균은 안 한 날도 넣고, 한 날 평균은 한 날만 넣어 계산해요.</div></div>`;
 }
 
 /** 학습노트 월 막대: 그 달을 고름 (창 없음) */

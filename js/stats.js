@@ -185,6 +185,53 @@ export function studyByCategory(notes, member, interval) {
   return [...items.values()].sort((a, b) => a.order - b.order || compareText(a.name, b.name));
 }
 
+/** 통계에서 따로 보는 과목 (앱의 StudySubject): 영역 이름에 과목 글자가 들어 있으면 셈 */
+export const STUDY_SUBJECTS = [
+  { id: 'math', label: '수학', color: '#ff9500' },
+  { id: 'academy', label: '학원', color: '#5856d6' },
+];
+
+export const matchesSubject = (subject, categoryName) => String(categoryName ?? '').includes(subject.label);
+
+/** 과목의 기간 합계와 평균. 기간이 null이면 하루 평균은 0 */
+export function subjectTotals(subject, notes, member, interval, now = new Date()) {
+  let minutes = 0;
+  const days = new Set();
+  for (const n of notes) {
+    if (!noteCounted(n, member) || !isIn(interval, n.date)) continue;
+    const sum = n.entries.reduce((t, e) => t + (matchesSubject(subject, e.name) ? e.minutes : 0), 0);
+    if (sum <= 0) continue;
+    minutes += sum;
+    days.add(startOfDay(n.date).getTime());
+  }
+  const elapsed = interval ? elapsedDays(interval, now) : 0;
+  return {
+    minutes,
+    days: days.size,
+    dailyAverage: elapsed > 0 ? Math.round(minutes / elapsed) : 0,
+    activeDayAverage: days.size > 0 ? Math.round(minutes / days.size) : 0,
+  };
+}
+
+// ── 출석 (학습노트를 쓴 날) ──
+
+/** 시간·코멘트·메모 중 하나라도 적은 노트인지 */
+export function isWritten(note) {
+  return !!note.memo || note.entries.some((e) => e.minutes > 0 || !!e.comment);
+}
+
+/** 멤버가 학습노트를 쓴 날들 (0시 시각 숫자) */
+export function attendedDays(notes, member) {
+  return new Set(notes.filter((n) => noteCounted(n, member) && isWritten(n)).map((n) => startOfDay(n.date).getTime()));
+}
+
+/** 안 쓴 날인지: 첫 노트를 쓴 뒤부터 어제까지 중 노트가 없는 날 */
+export function isMissed(day, attended, now = new Date()) {
+  if (!attended.size) return false;
+  const time = day.getTime();
+  return time > Math.min(...attended) && time < startOfDay(now).getTime() && !attended.has(time);
+}
+
 /** 한 달의 날짜별 학습 시간 { 일: 분 } */
 export function studyDaily(notes, member, month) {
   const result = {};
