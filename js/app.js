@@ -419,6 +419,19 @@ const actions = {
   },
 
   // ── 학습노트 ──
+  readDay(el) {
+    study.pickReadDay(app.states.study, Number(el.dataset.value));
+    render();
+  },
+  readDayStep(el) {
+    study.moveReadDay(app.states.study, Number(el.dataset.delta));
+    render();
+  },
+  readDate(el) {
+    const date = edit.dayFromInput(el.value);
+    if (date) study.setReadDate(app.states.study, el.dataset.key, date);
+    render();
+  },
   writeNote(el) {
     openNoteSheet(currentMember().uuid, el.dataset.date ? new Date(Number(el.dataset.date)) : new Date());
   },

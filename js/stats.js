@@ -80,6 +80,25 @@ export function contributingRecords(metric, records, member, language, interval)
     .sort((a, b) => b.amount - a.amount);
 }
 
+/** 기간 안에 읽은 책들 (독서 기록, 최근에 읽은 책부터). 여러 회차여도 책은 한 번만, '취소'는 제외 */
+export function readBooks(records, member, language, interval) {
+  const items = new Map();
+  for (const r of records) {
+    if (!r.book || !isCounted(r, member, language)) continue;
+    const sessions = r.sessions.filter((s) => s.pages > 0 && isIn(interval, s.date));
+    const finished = r.status === 'finished' && !!r.finishedDate && isIn(interval, r.finishedDate);
+    const dates = sessions.map((s) => s.date.getTime());
+    if (finished) dates.push(r.finishedDate.getTime());
+    if (!dates.length) continue;
+    const item = items.get(r.book.uuid) ?? { book: r.book, pages: 0, isFinished: false, lastDate: 0 };
+    item.pages += sessions.reduce((t, s) => t + s.pages, 0);
+    item.isFinished = item.isFinished || finished;
+    item.lastDate = Math.max(item.lastDate, ...dates);
+    items.set(r.book.uuid, item);
+  }
+  return [...items.values()].sort((a, b) => b.lastDate - a.lastDate || compareText(a.book.title, b.book.title));
+}
+
 /** 책단계별·영역별로 나눈 값 */
 export function breakdown(metric, axis, records, member, language, interval) {
   const kind = METRICS[metric].kind;
@@ -183,6 +202,33 @@ export function studyByCategory(notes, member, interval) {
     }
   }
   return [...items.values()].sort((a, b) => a.order - b.order || compareText(a.name, b.name));
+}
+
+// ── 주별 (월요일~일요일, 앱 StudyStats.weeks와 같음) ──
+
+/** 그 날이 들어 있는 한 주 (월요일 0시 ~ 다음 월요일 0시) */
+export function weekInterval(date) {
+  const day = startOfDay(date);
+  const start = addDays(day, -((day.getDay() + 6) % 7));
+  return { start, end: addDays(start, 7) };
+}
+
+/** 기간을 주로 나눈 통계 (최근 주부터, 학습 시간이 없는 주는 뺌). 기간 밖의 날은 세지 않음 */
+export function studyWeeks(notes, member, interval, now = new Date()) {
+  const result = [];
+  for (let week = weekInterval(interval.start); week.start < interval.end && week.start <= now; week = weekInterval(week.end)) {
+    const part = {
+      start: week.start > interval.start ? week.start : interval.start,
+      end: week.end < interval.end ? week.end : interval.end,
+    };
+    const total = studyMinutes(notes, member, part);
+    if (total <= 0) continue;
+    result.push({
+      interval: part, minutes: total, dailyAverage: dailyAverage(notes, member, part, now),
+      days: studyDays(notes, member, part), items: studyByCategory(notes, member, part),
+    });
+  }
+  return result.reverse();
 }
 
 /** 통계에서 따로 보는 과목 (앱의 StudySubject): 영역 이름에 과목 글자가 들어 있으면 셈 */
