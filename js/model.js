@@ -139,6 +139,7 @@ export function buildData(items) {
   const recommend = [...raw.Recommend.values()].flatMap(({ payload: p }) => p.books ?? []).map((b) => ({
     category: b.c, group: b.g ?? '', month: b.m ?? 0, week: b.w ?? 0, level: b.l ?? '',
     title: b.t ?? '', author: b.a ?? '', publisher: b.p ?? '', series: b.s ?? '', isbn: b.i ?? '',
+    coverURL: /^https:/.test(b.v ?? '') ? b.v : null,
   }));
 
   for (const record of records.values()) {

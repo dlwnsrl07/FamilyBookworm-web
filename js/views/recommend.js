@@ -2,6 +2,7 @@
 // 목록은 이 사이트에 넣지 않고 가족 iCloud(Recommend 레코드)에서 받습니다. (아이폰 앱이 올림)
 import { esc } from '../util.js';
 import { isCounted } from '../stats.js';
+import { cover } from './common.js';
 
 const CATEGORIES = [['weekly', '위클리'], ['scrap', '스크랩'], ['best', '베스트']];
 const categoryLabel = (id) => CATEGORIES.find(([key]) => key === id)?.[1] ?? '';
@@ -81,6 +82,7 @@ function row(book, entries, showsPlace = false) {
   const reading = readingOf(book, entries);
   const detail = [book.author, book.publisher].filter(Boolean).join(' · ');
   return `<div class="row recommend-row">
+    ${cover(book, 48)}
     <div class="row-body">
       <div class="row-title">${book.level ? `<small class="level">${esc(book.level)}</small>` : ''}${esc(book.title)}</div>
       ${book.series ? `<div class="sub">${esc(book.series)}</div>` : ''}
