@@ -3,8 +3,11 @@ import { esc, num, durationText, periodInterval, compareText } from '../util.js'
 import { KINDS, LANGUAGES, STATUSES, kindInfo, lastActivityDate, totalMinutes } from '../model.js';
 import { totals, minutes, hasActivity } from '../stats.js';
 import { recordRow, segmented } from './common.js';
+import * as recommend from './recommend.js';
 
 export const initialState = {
+  /** 'records' 내 기록 / 'recommend' 책추천 */
+  mode: 'records', recommend: recommend.initialState(), recommendSearch: '',
   kind: 'reading', language: null, status: null, period: 'all', sort: 'recent', search: '',
 };
 
@@ -37,7 +40,12 @@ export function filtered(data, member, s) {
   }
 }
 
-export function render({ data, member, state: s }) {
+export function render(ctx) {
+  const mode = segmented('mode', [['records', '내 기록'], ['recommend', '책추천']], ctx.state.mode);
+  return `<div class="page narrow">${mode}${ctx.state.mode === 'recommend' ? recommend.render(ctx) : recordsPage(ctx)}</div>`;
+}
+
+function recordsPage({ data, member, state: s }) {
   const kind = kindInfo(s.kind);
   const list = filtered(data, member, s);
 
@@ -54,7 +62,7 @@ export function render({ data, member, state: s }) {
       ${options.map(([v, label]) => `<option value="${esc(v)}" ${String(v) === String(value) ? 'selected' : ''}>${esc(label)}</option>`).join('')}
     </select>`;
 
-  return `<div class="page narrow">
+  return `
     ${segmented('kind', KINDS.map((k) => [k.id, k.label]), s.kind)}
     <button class="primary wide add-button" data-action="addRecord" data-kind="${s.kind}">+ ${kind.label} 기록하기</button>
     <div class="card">
@@ -74,6 +82,5 @@ export function render({ data, member, state: s }) {
     <h3>${list.length}개 기록</h3>
     <div class="card list">
       ${list.length ? list.map((r) => recordRow(r)).join('') : `<div class="sub pad">조건에 맞는 기록이 없어요.</div>`}
-    </div>
-  </div>`;
+    </div>`;
 }

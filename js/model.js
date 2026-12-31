@@ -46,7 +46,7 @@ export const SCOPES = {
 };
 
 const TYPES = ['BookLevel', 'Genre', 'StudyCategory', 'Member', 'Book', 'ReadingRecord',
-  'ReadingSession', 'Goal', 'StudyNote', 'StudyEntry'];
+  'ReadingSession', 'Goal', 'StudyNote', 'StudyEntry', 'Recommend'];
 
 /**
  * 받은 항목들로 데이터를 만듭니다.
@@ -135,6 +135,12 @@ export function buildData(items) {
     });
   }
 
+  // 추천도서 목록 (아이폰 앱이 올린 Resources/Recommend.json 그대로)
+  const recommend = [...raw.Recommend.values()].flatMap(({ payload: p }) => p.books ?? []).map((b) => ({
+    category: b.c, group: b.g ?? '', month: b.m ?? 0, week: b.w ?? 0, level: b.l ?? '',
+    title: b.t ?? '', author: b.a ?? '', publisher: b.p ?? '', series: b.s ?? '', isbn: b.i ?? '',
+  }));
+
   for (const record of records.values()) {
     record.sessions.sort((a, b) => a.date - b.date);
   }
@@ -152,6 +158,7 @@ export function buildData(items) {
     categories: [...categories.values()].sort((a, b) => a.sortOrder - b.sortOrder),
     levels: [...levels.values()],
     genres: [...genres.values()],
+    recommend,
     itemCount: items.length,
   };
 }

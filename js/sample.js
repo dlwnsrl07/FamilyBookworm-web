@@ -144,5 +144,14 @@ export function sampleItems() {
       metricRaw: 'pages', target: memberID === rian ? 600 : 3000, scopeRaw: 'all', createdAt: created,
     });
   }
+  // 책추천 (화면 확인용으로 지어낸 책. 실제 목록은 가족 iCloud에만 있음)
+  const own = items.filter((x) => x.type === 'Book' && x.payload.languageRaw === 'korean').slice(0, 3).map((x) => x.payload);
+  const samples = [...own.map((b) => ({ t: b.title, a: b.author, p: b.publisher })),
+    { t: '달빛 도서관의 비밀: 첫 번째 열쇠', a: '김샘플', p: '예시출판' }, { t: '숫자 나라 탐험 시리즈', a: '이보기' }];
+  const books = [];
+  for (const m of [1, 6, 12]) for (const w of [1, 2]) samples.forEach((b) => books.push({ c: 'weekly', g: '5세', m, w, l: 'JK2', ...b }));
+  for (const g of ['과학', '문학']) samples.forEach((b) => books.push({ c: 'scrap', g, l: 'JK7', ...b }));
+  for (const g of ['초4', '중등']) samples.forEach((b) => books.push({ c: 'best', g, l: 'JK6', ...b }));
+  add('Recommend', { books });
   return items;
 }

@@ -6,6 +6,7 @@ import { esc } from './util.js';
 import { avatar } from './views/common.js';
 import * as home from './views/home.js';
 import * as bookworm from './views/bookworm.js';
+import * as recommend from './views/recommend.js';
 import * as study from './views/study.js';
 import * as stats from './views/stats.js';
 import * as challenge from './views/challenge.js';
@@ -369,6 +370,12 @@ const actions = {
   openNote(el) {
     const note = app.data.notes.find((n) => n.uuid === el.dataset.id);
     if (note) showSheet({ type: 'note', memberID: note.member?.uuid ?? currentMember().uuid, date: note.date, note });
+  },
+
+  // ── 책추천 ──
+  recommend(el) {
+    recommend.choose(app.states.bookworm.recommend, el.dataset.key, el.dataset.value);
+    render();
   },
 
   // ── 기록 입력 ──

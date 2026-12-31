@@ -149,6 +149,17 @@ div.row { cursor: default; }
 .cal-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
 .cal-legend i.done { background: var(--c); }
 .cal-legend i.missed { border: 1px dashed var(--sub); }
+/* 책추천 */
+.recommend-search { margin-bottom: 10px; }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.pills button { border: 0; background: var(--fill); border-radius: 999px; padding: 6px 12px; font-size: 14px; cursor: pointer; color: var(--text); }
+.pills button.on { background: var(--accent); color: #fff; font-weight: 600; }
+.recommend-row { cursor: default; }
+.place { font-size: 12px; color: var(--accent); }
+.read-badges { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.read-done { color: #34c759; background: #34c75922; }
+.read-now { color: #007aff; background: #007aff22; }
+
 /* 학습노트 보기: 기간 고르기, 책 표지 줄 */
 .center { text-align: center; }
 .read-controls { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--line); }
