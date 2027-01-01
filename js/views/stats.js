@@ -8,9 +8,12 @@ import {
 } from '../stats.js';
 import { barChart, legend, hBars, SERIES_COLORS } from '../charts.js';
 import { segmented, recordRow } from './common.js';
+import * as challenge from './challenge.js';
 
 const now = new Date();
 export const initialState = {
+  /** 'stats' 통계 / 'challenge' 도전 */
+  mode: 'stats', ...challenge.initialState,
   section: 'reading', metric: 'pages', language: null, range: 'monthly',
   year: now.getFullYear(), month: now.getMonth() + 1, compare: false, axis: 'level',
 };
@@ -34,9 +37,11 @@ function yearStepper(s, key = 'year') {
 
 export function render(ctx) {
   const { state: s } = ctx;
+  const mode = segmented('mode', [['stats', '통계'], ['challenge', '도전']], s.mode);
+  if (s.mode === 'challenge') return `<div class="page narrow">${mode}</div>${challenge.render(ctx)}`;
   const tabs = segmented('section', [['reading', '독서'], ['listening', '듣기'], ['study', '학습노트']], s.section);
   const body = s.section === 'study' ? studyStats(ctx) : readingStats(ctx);
-  return `<div class="page narrow">${tabs}${body}</div>`;
+  return `<div class="page narrow">${mode}${tabs}${body}</div>`;
 }
 
 function chartMembers({ data, member, state: s }) {

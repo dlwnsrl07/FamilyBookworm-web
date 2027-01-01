@@ -312,3 +312,35 @@ body.gated main, body.gated .chips, body.gated .tabs, body.gated #role, body.gat
   dialog#sheet { padding: 16px; }
   .form-foot { bottom: -16px; }
 }
+
+/* ── 입시자료 ── */
+.nowrap { white-space: nowrap; }
+.post-search { margin-bottom: 10px; }
+.post-card { display: block; width: 100%; border: 0; text-align: left; cursor: pointer; }
+.post-card:hover { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+.post-head { display: flex; align-items: center; gap: 8px; line-height: 1.25; }
+dialog .post-head { padding-right: 40px; }
+.post-main { margin: 8px 0; }
+.post-title { font-weight: 700; font-size: 16px; overflow-wrap: anywhere; }
+.post-preview { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.post-foot { display: flex; gap: 6px; }
+.post-foot .file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.post-heading { margin-top: 12px; overflow-wrap: anywhere; }
+.post-content, .comment .pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.post-content { line-height: 1.65; }
+.post-photo { display: block; max-width: 100%; height: auto; margin: 8px 0; border-radius: 8px; }
+.pack-link { text-align: right; margin: -4px 0 6px; }
+.rich-b { font-weight: 700; }
+.rich-c { color: var(--c); }
+@media (prefers-color-scheme: dark) { .rich-c { color: color-mix(in srgb, var(--c) 50%, white); } }
+.post-content a, .comment a { color: var(--accent); }
+.file-item { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 10px 12px; margin-bottom: 8px; border-radius: 10px; background: var(--fill); color: var(--text); text-decoration: none; }
+a.file-item:hover { color: var(--accent); }
+.file-item img { width: 100%; border-radius: 8px; display: block; }
+.file-item .file-name, .file-remove .file-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.file-remove { padding: 6px 0; }
+.file-remove:has(:checked) .file-name { text-decoration: line-through; opacity: .5; }
+input[type="file"] { width: 100%; margin-top: 8px; font: inherit; font-size: 14px; }
+.comment { display: flex; gap: 8px; }
+.comment .grow { min-width: 0; }
+.post-manage { border-top: 1px solid var(--line); padding-top: 8px; }

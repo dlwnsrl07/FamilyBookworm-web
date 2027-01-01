@@ -45,8 +45,19 @@ export const SCOPES = {
   english: { label: '영어책', language: 'english' },
 };
 
+/** 입시자료 종류 (MaterialCategory) */
+export const MATERIAL_CATEGORIES = [
+  { id: 'news', label: '입시 정보', color: '#007aff' },
+  { id: 'school', label: '학교 정보', color: '#30b0c7' },
+  { id: 'study', label: '학습 자료', color: '#af52de' },
+  { id: 'exam', label: '기출·문제', color: '#ff9500' },
+  { id: 'etc', label: '기타', color: '#8e8e93' },
+];
+export const materialCategory = (id) => MATERIAL_CATEGORIES.find((c) => c.id === id) ?? MATERIAL_CATEGORIES[4];
+
 const TYPES = ['BookLevel', 'Genre', 'StudyCategory', 'Member', 'Book', 'ReadingRecord',
-  'ReadingSession', 'Goal', 'StudyNote', 'StudyEntry', 'Recommend'];
+  'ReadingSession', 'Goal', 'StudyNote', 'StudyEntry', 'Recommend',
+  'MaterialPost', 'MaterialComment', 'MaterialFile'];
 
 /**
  * 받은 항목들로 데이터를 만듭니다.
@@ -135,6 +146,33 @@ export function buildData(items) {
     });
   }
 
+  // 입시자료
+  const posts = new Map();
+  for (const [uuid, { payload: p }] of raw.MaterialPost) {
+    const member = members.get(id(p.memberID)) ?? null;
+    posts.set(uuid, {
+      uuid, member, author: member?.name ?? p.authorName ?? '', category: materialCategory(p.categoryRaw).id,
+      title: p.title ?? '', content: p.content ?? '', isPinned: !!p.isPinned, createdAt: swiftDate(p.createdAt),
+      comments: [], files: [],
+    });
+  }
+  for (const [uuid, { payload: p }] of raw.MaterialComment) {
+    const member = members.get(id(p.memberID)) ?? null;
+    posts.get(id(p.postID))?.comments.push({
+      uuid, member, author: member?.name ?? p.authorName ?? '', content: p.content ?? '', createdAt: swiftDate(p.createdAt),
+    });
+  }
+  for (const [uuid, { payload: p, imageURL }] of raw.MaterialFile) {
+    const name = p.name ?? '파일';
+    // iCloud 주소의 ${f} 자리에 파일 이름을 넣으면 그 이름으로 열림
+    const url = imageURL ? imageURL.replace('${f}', encodeURIComponent(name)) : null;
+    posts.get(id(p.postID))?.files.push({ uuid, name, byteCount: p.byteCount ?? 0, sortOrder: p.sortOrder ?? 0, url });
+  }
+  for (const post of posts.values()) {
+    post.comments.sort((a, b) => a.createdAt - b.createdAt);
+    post.files.sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+
   // 추천도서 목록 (아이폰 앱이 올린 Resources/Recommend.json 그대로)
   const recommend = [...raw.Recommend.values()].flatMap(({ payload: p }) => p.books ?? []).map((b) => ({
     category: b.c, group: b.g ?? '', month: b.m ?? 0, week: b.w ?? 0, level: b.l ?? '',
@@ -160,6 +198,7 @@ export function buildData(items) {
     levels: [...levels.values()],
     genres: [...genres.values()],
     recommend,
+    posts: [...posts.values()].sort((a, b) => b.createdAt - a.createdAt),
     itemCount: items.length,
   };
 }

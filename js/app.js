@@ -9,15 +9,15 @@ import * as bookworm from './views/bookworm.js';
 import * as recommend from './views/recommend.js';
 import * as study from './views/study.js';
 import * as stats from './views/stats.js';
-import * as challenge from './views/challenge.js';
+import * as material from './views/material.js';
 import { recordDetail } from './views/detail.js';
 import * as forms from './views/forms.js';
 import * as edit from './edit.js';
 import { searchBooks, fetchCover } from './books.js';
 import { noteFor } from './stats.js';
 
-const VIEWS = { home, bookworm, study, stats, challenge };
-const TITLES = { home: '홈', bookworm: '책벌레', study: '학습노트', stats: '통계', challenge: '도전' };
+const VIEWS = { home, bookworm, study, stats, material };
+const TITLES = { home: '홈', bookworm: '책벌레', study: '학습노트', stats: '통계', material: '입시자료' };
 
 const app = {
   data: null,
@@ -28,14 +28,14 @@ const app = {
   role: null,
   sample: false,
   config: null,
-  tab: localStorage.getItem('tab') || 'home',
+  tab: VIEWS[localStorage.getItem('tab')] ? localStorage.getItem('tab') : 'home',
   memberID: localStorage.getItem('selectedMemberID') || '',
   states: {
     home: {},
     bookworm: { ...bookworm.initialState },
     study: study.initialState(),
     stats: { ...stats.initialState },
-    challenge: { ...challenge.initialState },
+    material: { ...material.initialState },
   },
 };
 
@@ -176,8 +176,9 @@ async function commit(change, form = null) {
   const button = form?.querySelector('button[type="submit"]');
   const label = button?.textContent;
   if (button) { button.disabled = true; button.textContent = '저장하는 중…'; }
+  let urls = new Map();
   try {
-    if (!app.sample) await cloud.saveItems(change.saves, change.deletes);
+    if (!app.sample) urls = await cloud.saveItems(change.saves, change.deletes);
   } catch (error) {
     console.error(error);
     formError(form, `저장하지 못했어요. ${error?.message ?? error}\n인터넷 연결을 확인하고 다시 눌러 주세요.`);
@@ -185,16 +186,23 @@ async function commit(change, form = null) {
   } finally {
     if (button) { button.disabled = false; button.textContent = label; }
   }
-  for (const item of change.saves) {
-    const key = `${item.type}.${item.uuid}`;
-    const old = app.items.get(key);
-    app.items.set(key, { type: item.type, uuid: item.uuid, payload: item.payload, imageURL: item.imageURL ?? old?.imageURL ?? null });
-  }
-  for (const key of change.deletes) app.items.delete(key);
-  app.data = buildData([...app.items.values()]);
+  applyChange(change, urls);
   render();
   toast(app.sample ? '샘플이라 이 화면에서만 바뀌어요 (iCloud에 저장 안 함)' : '저장했어요. 아이폰 앱을 열면 함께 보여요.');
   return true;
+}
+
+/** 저장한 것을 화면 데이터에 반영 */
+function applyChange(change, urls) {
+  for (const item of change.saves) {
+    const key = `${item.type}.${item.uuid}`;
+    const old = app.items.get(key);
+    // 방금 올린 파일은 iCloud 주소, 없으면(샘플) 이 화면에서만 쓰는 주소
+    const fileURL = item.blob ? urls.get(key) ?? URL.createObjectURL(item.blob) : null;
+    app.items.set(key, { type: item.type, uuid: item.uuid, payload: item.payload, imageURL: fileURL ?? item.imageURL ?? old?.imageURL ?? null });
+  }
+  for (const key of change.deletes) app.items.delete(key);
+  app.data = buildData([...app.items.values()]);
 }
 
 function closeSheet() {
@@ -230,10 +238,33 @@ function showSheet(sheet) {
       html = forms.goalForm(ctx(), { goal });
       break;
     }
+    case 'post': {
+      const post = app.data.posts.find((p) => p.uuid === sheet.id);
+      if (!post) { closeSheet(); return; }
+      html = material.postDetail(ctx(), post);
+      break;
+    }
+    case 'packForm': html = material.packForm(sheet); break;
+    case 'postForm': {
+      const post = sheet.id ? app.data.posts.find((p) => p.uuid === sheet.id) : null;
+      if (sheet.id && !post) { closeSheet(); return; }
+      html = material.postForm(ctx(), { post, category: sheet.category });
+      break;
+    }
     default: return;
   }
   openSheet(html);
 }
+
+/** 글 보기 창을 다시 그림 (쓰던 댓글은 남김) */
+function reopenPost(id) {
+  const draft = $('sheet-body').querySelector('form[data-submit="saveComment"] textarea')?.value ?? '';
+  showSheet({ type: 'post', id });
+  const input = $('sheet-body').querySelector('form[data-submit="saveComment"] textarea');
+  if (input) input.value = draft;
+}
+
+const findPost = (id) => app.data.posts.find((p) => p.uuid === id);
 
 function openNoteSheet(memberID, date) {
   const member = app.data.members.find((m) => m.uuid === memberID) ?? currentMember();
@@ -454,6 +485,37 @@ const actions = {
     if (await commit(edit.deleteNote(note), el.closest('form'))) closeSheet();
   },
 
+  // ── 입시자료 ──
+  openPost(el) {
+    showSheet({ type: 'post', id: el.dataset.id });
+  },
+  writePost() {
+    showSheet({ type: 'postForm', id: null, category: app.states.material.category });
+  },
+  openPack() {
+    showSheet({ type: 'packForm' });
+  },
+  editPost(el) {
+    showSheet({ type: 'postForm', id: el.dataset.id });
+  },
+  async pinPost(el) {
+    const post = findPost(el.dataset.id);
+    if (!post) return;
+    el.disabled = true;
+    if (await commit(edit.pinPost(post))) reopenPost(post.uuid);
+    else el.disabled = false;
+  },
+  async deletePost(el) {
+    const post = findPost(el.dataset.id);
+    if (!post || !confirm('이 글을 삭제할까요?\n첨부 파일과 댓글도 함께 지워지고 되돌릴 수 없어요.')) return;
+    if (await commit(edit.deletePost(post), el.closest('form'))) closeSheet();
+  },
+  async deleteComment(el) {
+    const comment = findPost(el.dataset.post)?.comments.find((c) => c.uuid === el.dataset.id);
+    if (!comment || !confirm('이 댓글을 삭제할까요?')) return;
+    if (await commit(edit.deleteComment(comment))) reopenPost(el.dataset.post);
+  },
+
   // ── 도전 ──
   newGoal() {
     showSheet({ type: 'goal', id: null });
@@ -616,6 +678,73 @@ const submits = {
       values[category.uuid] = { minutes, comment: f.get(`com-${category.uuid}`) ?? '' };
     }
     if (await commit(edit.saveNote(app.data, { member, date, note, values, memo: f.get('memo') }), form)) closeSheet();
+  },
+  async savePost(form) {
+    const f = new FormData(form);
+    const change = edit.savePost({
+      post: form.dataset.id ? findPost(form.dataset.id) ?? null : null, category: f.get('category'),
+      member: app.data.members.find((m) => m.uuid === f.get('member')) ?? null,
+      title: f.get('title'), content: f.get('content'), isPinned: f.get('isPinned') === 'on',
+      files: f.getAll('files').filter((x) => x.name), removedFileIDs: f.getAll('removeFile'),
+    });
+    if (await commit(change, form)) showSheet({ type: 'post', id: change.uuid });
+  },
+  /** 글 묶음 파일: 먼저 확인하고(1), 한 번 더 누르면 조금씩 나눠 올림(2). 이미 있는 것은 건너뜀 */
+  async importPack(form) {
+    const button = form.querySelector('button[type="submit"]');
+    if (app.pack?.running) return;
+    if (!app.sheet?.summary) {
+      const file = new FormData(form).get('pack');
+      if (!file?.name) { formError(form, '묶음 파일을 골라 주세요.'); return; }
+      button.disabled = true;
+      button.textContent = '읽는 중…';
+      let plan;
+      try {
+        plan = edit.planPack(JSON.parse(await file.text()), new Set(app.items.keys()));
+      } catch (error) {
+        console.error(error);
+        plan = { error: '묶음 파일을 읽지 못했어요. 파일을 확인해 주세요.' };
+      }
+      button.disabled = false;
+      button.textContent = '확인하기';
+      if (plan.error) { formError(form, plan.error); return; }
+      app.pack = plan;
+      showSheet({ type: 'packForm', summary: plan.summary, sample: app.sample });
+      return;
+    }
+    const { batches } = app.pack;
+    app.pack.running = true;
+    button.disabled = true;
+    const warn = (event) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    try {
+      for (const [i, batch] of batches.entries()) {
+        button.textContent = `올리는 중… ${Math.round((i / batches.length) * 100)}%`;
+        const change = { saves: batch.map(edit.packItem), deletes: [] };
+        applyChange(change, app.sample ? new Map() : await cloud.saveItems(change.saves));
+      }
+      app.pack = null;
+      render();
+      closeSheet();
+      toast(app.sample ? '샘플이라 이 화면에서만 보여요 (iCloud에 저장 안 함)' : '모두 올렸어요. 아이폰 앱을 열면 함께 보여요.');
+    } catch (error) {
+      console.error(error);
+      app.pack = null;
+      render();
+      showSheet({ type: 'packForm' });
+      formError(null, `올리다가 멈췄어요. ${error?.message ?? error}\n새로 받기를 누른 다음 같은 파일을 다시 고르면 남은 것만 올려요.`);
+    } finally {
+      window.removeEventListener('beforeunload', warn);
+    }
+  },
+  async saveComment(form) {
+    const post = findPost(form.dataset.id);
+    if (!post) return;
+    const f = new FormData(form);
+    const member = app.data.members.find((m) => m.uuid === f.get('member'));
+    if (await commit(edit.saveComment(post, member, f.get('content')), form)) {
+      showSheet({ type: 'post', id: post.uuid });
+    }
   },
   async saveGoal(form) {
     const f = new FormData(form);

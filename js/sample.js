@@ -144,6 +144,18 @@ export function sampleItems() {
       metricRaw: 'pages', target: memberID === rian ? 600 : 3000, scopeRaw: 'all', createdAt: created,
     });
   }
+  // 입시자료
+  const hours = (h) => swift(new Date(Date.now() - h * 3600000));
+  const post = (memberID, authorName, categoryRaw, title, content, h, isPinned = false) => add('MaterialPost', {
+    memberID, authorName, categoryRaw, title, content, isPinned, createdAt: hours(h),
+  });
+  const guide = post(rian, '리안', 'news', '중학교 입학 준비 정리', '꼭 챙길 것을 모아 두었어요. 자세한 내용은 첨부 파일에!', 3, true);
+  const checklist = new Blob(['1. 원서 접수 날짜 확인\n2. 학교 설명회 신청\n3. 필요한 서류 준비'], { type: 'text/plain;charset=utf-8' });
+  add('MaterialFile', { postID: guide, name: '입학 준비 체크리스트.txt', byteCount: checklist.size, sortOrder: 0, createdAt: hours(3) });
+  items.at(-1).imageURL = URL.createObjectURL(checklist);
+  add('MaterialComment', { postID: guide, memberID: suan, authorName: '수안', content: '저도 볼래요!', createdAt: hours(2) });
+  post(suan, '수안', 'exam', '수학 연습 문제 모음', '하루에 한 장씩 풀기', 30);
+  post(rian, '리안', 'school', '학교알리미 누리집', '학교 정보를 찾을 수 있어요: https://www.schoolinfo.go.kr', 50);
   // 책추천 (화면 확인용으로 지어낸 책. 실제 목록은 가족 iCloud에만 있음)
   const own = items.filter((x) => x.type === 'Book' && x.payload.languageRaw === 'korean').slice(0, 3).map((x) => x.payload);
   const samples = [...own.map((b) => ({ t: b.title, a: b.author, p: b.publisher })),

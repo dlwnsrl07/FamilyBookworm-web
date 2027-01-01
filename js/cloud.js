@@ -170,8 +170,10 @@ function textToBase64(text) {
 
 /**
  * 기록을 저장·삭제합니다. 앱의 SyncCodec과 같은 모양(payload JSON)으로 올리면 아이폰 앱이 받아서 넣어요.
- * @param saves [{ type, uuid, payload, isNew }]  isNew면 새로 만들고, 아니면 고침 (나중에 저장한 쪽이 남음)
+ * @param saves [{ type, uuid, payload, isNew, blob }]  isNew면 새로 만들고, 아니면 고침 (나중에 저장한 쪽이 남음).
+ *   blob(첨부 파일)이 있으면 같은 레코드의 image 칸에 함께 올림
  * @param deletes ['종류.uuid', ...]
+ * @returns {Map} 올린 파일의 주소 (레코드 이름 → 주소)
  */
 export async function saveItems(saves, deletes = []) {
   if (!familyZone) throw new Error('가족 기록 영역을 찾지 못했어요. 새로 받기를 눌러 주세요.');
@@ -180,7 +182,10 @@ export async function saveItems(saves, deletes = []) {
     recordType: itemRecordType,
     recordName: `${item.type}.${item.uuid}`,
     zoneID,
-    fields: { payload: { value: textToBase64(JSON.stringify(item.payload)), type: 'BYTES' } },
+    fields: {
+      payload: { value: textToBase64(JSON.stringify(item.payload)), type: 'BYTES' },
+      ...(item.blob ? { image: { value: item.blob } } : {}),
+    },
   });
   const creates = saves.filter((s) => s.isNew).map(toRecord);
   const updates = saves.filter((s) => !s.isNew).map(toRecord);
@@ -192,6 +197,12 @@ export async function saveItems(saves, deletes = []) {
   if (removes.length) batch.forceDelete(removes);
   const response = await batch.commit();
   check(response, '저장하기');
+  const urls = new Map();
+  for (const record of response.records ?? []) {
+    const url = record?.fields?.image?.value?.downloadURL;
+    if (url) urls.set(record.recordName, url);
+  }
+  return urls;
 }
 
 /** 책 표지(이미지 파일)를 올립니다. 실패해도 책 정보는 그대로 남아요. */
