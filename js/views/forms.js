@@ -1,5 +1,5 @@
 // 입력 창 (6-2단계): 책 고르기, 하루 기록, 새 책 등록, 학습노트 쓰기, 도전 만들기
-import { esc, durationText, monthDayWeek, compareText, addDays } from '../util.js';
+import { esc, num, durationText, monthDayWeek, compareText, addDays } from '../util.js';
 import { LANGUAGES, STATUSES, RATING_TEXT, METRICS, SCOPES, kindInfo, seriesText, lastActivityDate, memberDisplayName, totalMinutes, lastEndPage } from '../model.js';
 import { entryDefaults, nextRound, visibleCategories, dateInputValue } from '../edit.js';
 import { cover, statusBadge } from './common.js';
@@ -23,37 +23,56 @@ const bookSearchText = (b) => [b.title, b.series, b.volume, b.author, b.publishe
 
 // ── 책 고르기 ──
 
+/** 한 번에 보여주는 책 수 (나머지는 찾기로) */
+const PICK_LIMIT = 100;
+
 export function pickBook(ctx, kind) {
+  const allowMedia = kind === 'backgroundListening';
+  return `
+    <h2>${kindInfo(kind).label} 기록하기</h2>
+    <div class="sub">${esc(ctx.member.name)} · 기록할 책을 골라 주세요</div>
+    <div class="form-line">
+      <input class="search" type="search" placeholder="책장에서 찾기 (제목·시리즈·저자)" data-filter="pick-list" autocomplete="off">
+      <button class="ghost" data-action="newBook" data-kind="${kind}">+ 새 ${allowMedia ? '책·영상' : '책'} 등록</button>
+    </div>
+    <div class="list pick-list">${pickList(ctx, kind, '')}</div>`;
+}
+
+/** 책 고르기 목록. 찾는 낱말이 모두 들어 있는 책만 */
+export function pickList(ctx, kind, query) {
   const { data, member } = ctx;
   const allowMedia = kind === 'backgroundListening';
-  const books = data.books.filter((b) => allowMedia || b.source !== 'media');
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = (book) => {
+    if (!words.length) return true;
+    const text = bookSearchText(book);
+    return words.every((w) => text.includes(w));
+  };
   const mine = data.records
     .filter((r) => r.member?.uuid === member.uuid && r.kind === kind && r.book && (r.status === 'reading' || r.status === 'paused'))
     .sort((a, b) => lastActivityDate(b) - lastActivityDate(a));
   const mineIDs = new Set(mine.map((r) => r.book.uuid));
-  const others = books.filter((b) => !mineIDs.has(b.uuid)).sort((a, b) => b.createdAt - a.createdAt || compareText(a.title, b.title));
+  const shownMine = mine.filter((r) => matches(r.book));
+  const others = data.books
+    .filter((b) => (allowMedia || b.source !== 'media') && !mineIDs.has(b.uuid) && matches(b))
+    .sort((a, b) => b.createdAt - a.createdAt || compareText(a.title, b.title));
 
   const row = (book, extra = '') => `
-    <button class="row pick-row" data-action="pickBook" data-id="${book.uuid}" data-kind="${kind}" data-search="${esc(bookSearchText(book))}">
+    <button class="row pick-row" data-action="pickBook" data-id="${book.uuid}" data-kind="${kind}">
       ${cover(book, 32)}
       <div class="row-body"><div class="row-title">${esc(book.title)}</div>
         ${seriesText(book) ? `<div class="sub">${esc(seriesText(book))}</div>` : ''}
         ${extra}
       </div>
     </button>`;
+  const more = (count) => (count > PICK_LIMIT ? `<div class="entry sub">${num(count - PICK_LIMIT)}권이 더 있어요. 위에서 찾아 주세요.</div>` : '');
 
+  if (!shownMine.length && !others.length) {
+    return `<div class="entry sub">${words.length ? '찾는 책이 없어요. 새 책을 등록해 주세요.' : '책장에 책이 없어요. 새 책을 등록해 주세요.'}</div>`;
+  }
   return `
-    <h2>${kindInfo(kind).label} 기록하기</h2>
-    <div class="sub">${esc(member.name)} · 기록할 책을 골라 주세요</div>
-    <div class="form-line">
-      <input class="search" type="search" placeholder="책장에서 찾기 (제목·시리즈·저자)" data-filter="pick-list" autocomplete="off">
-      <button class="ghost" data-action="newBook" data-kind="${kind}">+ 새 ${allowMedia ? '책·영상' : '책'} 등록</button>
-    </div>
-    <div class="list pick-list">
-      ${mine.length ? `<div class="group-title">이어서 기록</div>${mine.map((r) => row(r.book, `<div class="meta">${statusBadge(r.status)}<span class="sub">${r.round}회차</span></div>`)).join('')}` : ''}
-      ${others.length ? `<div class="group-title">책장</div>${others.map((b) => row(b)).join('')}` : ''}
-      ${!mine.length && !others.length ? '<div class="entry sub">책장에 책이 없어요. 새 책을 등록해 주세요.</div>' : ''}
-    </div>`;
+    ${shownMine.length ? `<div class="group-title">이어서 기록</div>${shownMine.slice(0, PICK_LIMIT).map((r) => row(r.book, `<div class="meta">${statusBadge(r.status)}<span class="sub">${r.round}회차</span></div>`)).join('')}${more(shownMine.length)}` : ''}
+    ${others.length ? `<div class="group-title">책장</div>${others.slice(0, PICK_LIMIT).map((b) => row(b)).join('')}${more(others.length)}` : ''}`;
 }
 
 // ── 하루 기록 ──

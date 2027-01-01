@@ -216,6 +216,8 @@ export function weekInterval(date) {
 /** 기간을 주로 나눈 통계 (최근 주부터, 학습 시간이 없는 주는 뺌). 기간 밖의 날은 세지 않음 */
 export function studyWeeks(notes, member, interval, now = new Date()) {
   const result = [];
+  // 기간 안의 노트만 추려서 주마다 셈
+  notes = notes.filter((n) => noteCounted(n, member) && isIn(interval, n.date));
   for (let week = weekInterval(interval.start); week.start < interval.end && week.start <= now; week = weekInterval(week.end)) {
     const part = {
       start: week.start > interval.start ? week.start : interval.start,
@@ -271,11 +273,17 @@ export function attendedDays(notes, member) {
   return new Set(notes.filter((n) => noteCounted(n, member) && isWritten(n)).map((n) => startOfDay(n.date).getTime()));
 }
 
+const firstDays = new WeakMap();
+function firstDay(attended) {
+  if (!firstDays.has(attended)) firstDays.set(attended, Math.min(...attended));
+  return firstDays.get(attended);
+}
+
 /** 안 쓴 날인지: 첫 노트를 쓴 뒤부터 어제까지 중 노트가 없는 날 */
 export function isMissed(day, attended, now = new Date()) {
   if (!attended.size) return false;
   const time = day.getTime();
-  return time > Math.min(...attended) && time < startOfDay(now).getTime() && !attended.has(time);
+  return time > firstDay(attended) && time < startOfDay(now).getTime() && !attended.has(time);
 }
 
 /** 한 달의 날짜별 학습 시간 { 일: 분 } */

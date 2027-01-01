@@ -128,7 +128,9 @@ export function esc(text) {
     .replace(/'/g, '&#39;');
 }
 
+const collator = new Intl.Collator('ko', { numeric: true });
+
 /** 한국어 정렬 비교 */
 export function compareText(a, b) {
-  return String(a ?? '').localeCompare(String(b ?? ''), 'ko', { numeric: true });
+  return collator.compare(String(a ?? ''), String(b ?? ''));
 }

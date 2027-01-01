@@ -8,6 +8,8 @@
 // 사진·파일(image 칸)은 웹에서 올릴 수 없습니다. Apple의 파일 서버(cws.icloud-content.com)가
 // icloud.com이 아닌 웹 주소의 올리기를 막아서(CORS) 언제나 NETWORK_ERROR가 납니다. 받기·보기는 됩니다.
 
+import * as cache from './cache.js';
+
 const CLOUDKIT_SCRIPT = 'https://cdn.apple-cloudkit.com/ck/2/cloudkit.js';
 const ZONE_NAME = 'Family';
 
@@ -16,6 +18,9 @@ let container = null;
 let familyZone = null;
 /** 서버의 레코드 종류 이름 (Item 또는 item). 받은 레코드에서 그대로 씁니다. */
 let itemRecordType = 'Item';
+/** 저장해 둔 기록이 누구의 것인지 구분하는 값 */
+let environment = '';
+let userName = '';
 
 function loadScript() {
   if (window.CloudKit) return Promise.resolve();
@@ -32,6 +37,7 @@ function loadScript() {
 /** CloudKit을 준비하고 로그인 상태를 확인합니다. 로그인했으면 사용자 정보, 아니면 null */
 export async function setUp(config) {
   await loadScript();
+  environment = config.environment;
   window.CloudKit.configure({
     locale: 'ko-kr',
     containers: [{
@@ -46,12 +52,17 @@ export async function setUp(config) {
     }],
   });
   container = window.CloudKit.getDefaultContainer();
-  return (await container.setUpAuth()) ?? null;
+  const user = (await container.setUpAuth()) ?? null;
+  if (user) userName = user.userRecordName ?? '';
+  else await cache.clear();
+  return user;
 }
 
 /** 로그인 버튼을 누를 때까지 기다립니다 */
-export function whenSignedIn() {
-  return container.whenUserSignsIn();
+export async function whenSignedIn() {
+  const user = await container.whenUserSignsIn();
+  userName = user?.userRecordName ?? '';
+  return user;
 }
 
 export function whenSignedOut() {
@@ -124,19 +135,53 @@ function toItem(record) {
   };
 }
 
+/** 한 번에 받는 수와, 받는 동안 브라우저에 저장해 두는 간격(쪽) */
+const PAGE_SIZE = 200;
+const SAVE_EVERY = 40;
+
 /**
- * 가족 기록 전체를 받습니다.
+ * 가족 기록을 받습니다. 이 브라우저에 저장해 둔 것이 있으면 그 뒤에 바뀐 것만 받습니다.
  * @returns {{ role: 'owner'|'participant', items: Array }} 공유 영역이 없으면 null
  */
 export async function fetchFamily(onProgress = () => {}) {
   const zone = await findZone();
   familyZone = zone;
-  if (!zone) return null;
+  if (!zone) {
+    await cache.clear();
+    return null;
+  }
 
-  const items = new Map();
-  let syncToken;
-  for (let page = 0; page < 500; page++) {
-    const request = { zoneID: zone.zoneID, resultsLimit: 200 };
+  const key = [environment, userName, zone.role, zone.zoneID.ownerRecordName ?? ''].join('|');
+  const saved = await cache.load(key);
+  let items = null;
+  if (saved) {
+    try {
+      items = await fetchChanges(zone, key, saved, onProgress);
+    } catch (error) {
+      // 이어받기 표시가 오래됐거나 영역이 새로 만들어졌으면 처음부터 다시 받음
+      console.warn('바뀐 것만 받지 못해서 처음부터 받음', error);
+    }
+  }
+  items ??= await fetchChanges(zone, key, null, onProgress);
+  return { role: zone.role, items: [...items.values()] };
+}
+
+/** saved 뒤에 바뀐 것(없으면 전체)을 받아 합친 목록 */
+async function fetchChanges(zone, key, saved, onProgress) {
+  const items = new Map((saved?.items ?? []).map((item) => [`${item.type}.${item.uuid}`, { ...item, imageURL: null }]));
+  /** 이번에 받아서 사진 주소가 새것인 것 */
+  const fresh = new Set();
+  let syncToken = saved?.syncToken;
+  if (saved?.recordType) itemRecordType = saved.recordType;
+  let changed = false;
+  const store = () => cache.save({
+    key, syncToken, recordType: itemRecordType,
+    // 사진 주소는 몇 시간 뒤에 막히므로 저장하지 않고, 사진이 있다는 것만 적음
+    items: [...items.values()].map(({ imageURL, ...item }) => ({ ...item, hasImage: !!imageURL || !!item.hasImage })),
+  });
+
+  for (let page = 1; page <= 5000; page++) {
+    const request = { zoneID: zone.zoneID, resultsLimit: PAGE_SIZE };
     if (syncToken) request.syncToken = syncToken;
     const response = await zone.database.fetchRecordZoneChanges(request);
     check(response, '가족 기록 받기');
@@ -145,22 +190,50 @@ export async function fetchFamily(onProgress = () => {}) {
     if (result.serverErrorCode) throw cloudError(result, '가족 기록 받기');
 
     for (const record of result.records ?? []) {
-      const type = (record.recordType ?? '').toLowerCase();
+      changed = true;
       if (record.deleted) {
         items.delete(record.recordName);
         continue;
       }
-      if (type !== 'item') continue;
+      if ((record.recordType ?? '').toLowerCase() !== 'item') continue;
       itemRecordType = record.recordType;
       const item = toItem(record);
-      if (item) items.set(record.recordName, item);
+      if (item) {
+        items.set(record.recordName, { ...item, hasImage: !!item.imageURL });
+        fresh.add(record.recordName);
+      }
     }
     onProgress(items.size);
     syncToken = result.syncToken;
     if (!result.moreComing) break;
+    // 처음 받을 때는 오래 걸리므로, 중간에 닫아도 이어서 받게 조금씩 저장
+    if (page % SAVE_EVERY === 0) await store();
   }
-  return { role: zone.role, items: [...items.values()] };
+
+  if (changed || !saved) store();
+  await refreshImages(zone, items, [...items].filter(([name, item]) => item.hasImage && !fresh.has(name)).map(([name]) => name));
+  return items;
 }
+
+/** 저장해 둔 항목의 사진·파일 주소만 새로 받음 (실패하면 사진 자리에 그림만 보임) */
+async function refreshImages(zone, items, names) {
+  const groups = [];
+  for (let i = 0; i < names.length; i += PAGE_SIZE) groups.push(names.slice(i, i + PAGE_SIZE));
+  await Promise.all(groups.map(async (group) => {
+    try {
+      const response = await zone.database.fetchRecords(group, { zoneID: zone.zoneID, desiredKeys: ['image'] });
+      for (const record of response.records ?? []) {
+        const item = items.get(record.recordName);
+        if (item) item.imageURL = record.fields?.image?.value?.downloadURL ?? null;
+      }
+    } catch (error) {
+      console.warn('사진 주소를 받지 못함', error);
+    }
+  }));
+}
+
+/** 이 브라우저에 저장해 둔 가족 기록 지우기 (로그아웃할 때) */
+export const clearSaved = () => cache.clear();
 
 function textToBase64(text) {
   const bytes = new TextEncoder().encode(text);

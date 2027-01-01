@@ -5,10 +5,13 @@ import { totals, minutes, hasActivity } from '../stats.js';
 import { recordRow, segmented } from './common.js';
 import * as recommend from './recommend.js';
 
+/** 한 번에 보여주는 기록 수 (나머지는 '더 보기') */
+export const PAGE = 200;
+
 export const initialState = {
   /** 'records' 내 기록 / 'recommend' 책추천 */
   mode: 'records', recommend: recommend.initialState(), recommendSearch: '',
-  kind: 'reading', language: null, status: null, period: 'all', sort: 'recent', search: '',
+  kind: 'reading', language: null, status: null, period: 'all', sort: 'recent', search: '', limit: PAGE,
 };
 
 const SORTS = (kind) => [
@@ -79,8 +82,9 @@ function recordsPage({ data, member, state: s }) {
       </div>
       <input type="search" class="search" placeholder="제목·시리즈·작가 검색" value="${esc(s.search)}" data-input="search">
     </div>
-    <h3>${list.length}개 기록</h3>
+    <h3>${num(list.length)}개 기록</h3>
     <div class="card list">
-      ${list.length ? list.map((r) => recordRow(r)).join('') : `<div class="sub pad">조건에 맞는 기록이 없어요.</div>`}
-    </div>`;
+      ${list.length ? list.slice(0, s.limit).map((r) => recordRow(r)).join('') : `<div class="sub pad">조건에 맞는 기록이 없어요.</div>`}
+    </div>
+    ${list.length > s.limit ? `<button class="ghost wide" data-action="moreRecords">더 보기 (${num(list.length - s.limit)}개 남음)</button>` : ''}`;
 }

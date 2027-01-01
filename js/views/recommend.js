@@ -56,7 +56,17 @@ export function readEntries(records, member) {
   return [...result.values()];
 }
 
+/** 이미 비교한 결과 (기록이 바뀌면 entries가 새로 만들어짐) */
+const compared = new WeakMap();
+
 export function readingOf(book, entries) {
+  if (!compared.has(entries)) compared.set(entries, new Map());
+  const results = compared.get(entries);
+  if (!results.has(book)) results.set(book, compare(book, entries));
+  return results.get(book);
+}
+
+function compare(book, entries) {
   book.key ??= matchKey(book);
   const found = entries.filter((e) => sameBook(book.key, e.key));
   return { count: found.reduce((t, e) => t + e.count, 0), isReading: found.some((e) => e.isReading) };
@@ -70,6 +80,15 @@ export function searchRecommend(books, query) {
     b.search ??= [b.title, b.series, b.author, b.publisher].map(simplified).join('|');
     return words.every((w) => b.search.includes(w));
   });
+}
+
+/** 같은 기록·멤버로 다시 그릴 때는 만들어 둔 것을 씀 */
+let lastEntries = null;
+function entriesFor(records, member) {
+  if (lastEntries?.records !== records || lastEntries.memberID !== member.uuid) {
+    lastEntries = { records, memberID: member.uuid, entries: readEntries(records, member) };
+  }
+  return lastEntries.entries;
 }
 
 // ── 화면 ──
@@ -108,7 +127,7 @@ export function render({ data, member, state }) {
     return `<div class="card empty-box">추천도서 목록이 아직 없어요.<br>
       가족 공유를 만든 아이폰에서 앱을 새 버전으로 업데이트하고 한 번 열면 여기에도 보여요.</div>`;
   }
-  const entries = readEntries(data.records, member);
+  const entries = entriesFor(data.records, member);
   const query = state.recommendSearch.trim();
   const search = `<input type="search" class="search recommend-search" placeholder="제목·작가·출판사 검색" value="${esc(state.recommendSearch)}" data-input="recommendSearch">`;
 

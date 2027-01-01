@@ -167,3 +167,39 @@ export function sampleItems() {
   add('Recommend', { books });
   return items;
 }
+
+/** 기록이 아주 많을 때도 빠른지 보는 가짜 기록 (?sample=many). 첫 멤버의 지난 7년치 */
+export function manyItems(books = 8000, records = 13300, notes = 2400) {
+  const items = [];
+  const member = '00000000-0000-4000-8000-000000000015';
+  let n = 0;
+  const add = (type, payload) => {
+    n += 1;
+    const id = `00000000-0000-4000-9000-${n.toString(16).padStart(12, '0').toUpperCase()}`;
+    items.push({ type, uuid: id, payload, imageURL: null });
+    return id;
+  };
+  const level = add('BookLevel', { name: '시험', languageRaw: 'korean', sortOrder: 50 });
+  const category = add('StudyCategory', { name: '수학 시험', icon: 'star', sortOrder: 50, isHidden: true, linkRaw: 'none' });
+  const bookIDs = Array.from({ length: books }, (_, i) => add('Book', {
+    isbn: '', languageRaw: i % 2 ? 'english' : 'korean', title: `시험 책 ${i}`, series: `시험 시리즈 ${Math.floor(i / 10)}`,
+    volume: String((i % 10) + 1), author: `시험 작가 ${i % 300}`, publisher: '', pageCount: 0, audioMinutes: 0,
+    levelID: level, genreID: null, sourceRaw: 'manual', createdAt: swift(day(3000)),
+  }));
+  for (let i = 0; i < records; i++) {
+    const date = swift(day(520 + (i % 2100)));
+    const kindRaw = i % 7 ? 'reading' : 'focusedListening';
+    const record = add('ReadingRecord', {
+      memberID: member, bookID: bookIDs[i % books], kindRaw, statusRaw: 'finished', rating: 0, review: '',
+      startDate: date, finishedDate: date, round: 1 + Math.floor(i / books),
+    });
+    for (let part = 0; part < (i % 5 ? 1 : 2); part++) {
+      add('ReadingSession', { recordID: record, date, startPage: 0, endPage: 0, pages: i % 7 ? 10 : 0, minutes: i % 7 ? 0 : 20 });
+    }
+  }
+  for (let i = 0; i < notes; i++) {
+    const note = add('StudyNote', { memberID: member, date: swift(day(520 + i)), memo: '가짜', createdAt: swift(day(520 + i)) });
+    for (let part = 0; part < 4; part++) add('StudyEntry', { noteID: note, categoryID: category, categoryName: '', minutes: 30, comment: '' });
+  }
+  return items;
+}

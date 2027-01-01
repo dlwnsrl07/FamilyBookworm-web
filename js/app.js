@@ -1,7 +1,7 @@
 // 가족 책벌레 웹: 시작, 로그인, 탭 전환, 화면 그리기
 import * as cloud from './cloud.js';
 import { buildData } from './model.js';
-import { sampleItems } from './sample.js';
+import { sampleItems, manyItems } from './sample.js';
 import { esc } from './util.js';
 import { avatar } from './views/common.js';
 import * as home from './views/home.js';
@@ -17,7 +17,7 @@ import { searchBooks } from './books.js';
 import { noteFor } from './stats.js';
 
 const VIEWS = { home, bookworm, study, stats, material };
-const TITLES = { home: '홈', bookworm: '책벌레', study: '학습노트', stats: '통계', material: '입시자료' };
+const TITLES = { home: '홈', bookworm: '책벌레', study: '학습노트', stats: '통계/도전', material: '입시자료' };
 
 const app = {
   data: null,
@@ -72,7 +72,7 @@ function showError(error) {
 
 async function start() {
   if (new URLSearchParams(location.search).has('sample')) {
-    useSample();
+    useSample(new URLSearchParams(location.search).get('sample') === 'many');
     return;
   }
   const config = await loadConfig();
@@ -94,7 +94,10 @@ async function start() {
     showError(error);
     return;
   }
-  cloud.whenSignedOut().then(() => location.reload());
+  cloud.whenSignedOut().then(async () => {
+    await cloud.clearSaved();
+    location.reload();
+  });
   if (!user) {
     showGate(`
       <h2>가족 책벌레</h2>
@@ -109,7 +112,7 @@ async function loadFamily() {
   try {
     const result = await cloud.fetchFamily((count) => {
       const el = $('gate-progress');
-      if (el) el.textContent = `${count}개 받음`;
+      if (el) el.textContent = `${count.toLocaleString('ko')}개`;
     });
     if (!result) {
       showGate(`
@@ -127,10 +130,10 @@ async function loadFamily() {
   }
 }
 
-function useSample() {
+function useSample(many = false) {
   app.sample = true;
   app.role = 'sample';
-  setItems(sampleItems());
+  setItems(many ? [...sampleItems(), ...manyItems()] : sampleItems());
   showApp();
 }
 
@@ -364,6 +367,7 @@ const actions = {
   },
   set(el) {
     const state = app.states[app.tab];
+    if (app.tab === 'bookworm') state.limit = bookworm.PAGE;
     const key = el.dataset.key;
     state[key] = parseValue(el.dataset.value ?? el.value);
     if (app.tab === 'bookworm' && key === 'kind') {
@@ -552,13 +556,19 @@ const actions = {
   closeSheet() {
     closeSheet();
   },
+  /** 긴 목록 더 보기 */
+  moreRecords() {
+    app.states.bookworm.limit += bookworm.PAGE;
+    render();
+  },
   refresh() {
     loadFamily();
   },
   sample() {
     useSample();
   },
-  signout() {
+  async signout() {
+    await cloud.clearSaved();
     cloud.signOut();
     setTimeout(() => location.reload(), 300);
   },
@@ -591,6 +601,7 @@ document.addEventListener('input', (event) => {
   const el = event.target.closest('[data-input]');
   if (!el) return;
   app.states[app.tab][el.dataset.input] = el.value;
+  if (app.tab === 'bookworm') app.states.bookworm.limit = bookworm.PAGE;
   clearTimeout(searchTimer);
   searchTimer = setTimeout(render, 150);
 });
@@ -717,10 +728,8 @@ document.addEventListener('change', (event) => {
 document.addEventListener('input', (event) => {
   const el = event.target.closest('[data-filter]');
   if (!el) return;
-  const words = el.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  $('sheet-body').querySelectorAll(`.${el.dataset.filter} [data-search]`).forEach((row) => {
-    row.hidden = !words.every((w) => row.dataset.search.includes(w));
-  });
+  const list = $('sheet-body').querySelector(`.${el.dataset.filter}`);
+  if (list && app.sheet?.type === 'pick') list.innerHTML = forms.pickList(ctx(), app.sheet.kind, el.value);
 });
 
 // 창 바깥(어두운 부분)을 누르면 닫기
