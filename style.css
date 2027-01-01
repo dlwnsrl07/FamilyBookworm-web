@@ -294,6 +294,16 @@ body.gated .gate img { border-radius: 16px; }
 body.gated main, body.gated .chips, body.gated .tabs, body.gated #role, body.gated #refresh { display: none; }
 
 /* ── 좁은 화면 (휴대폰) ── */
+/* 메뉴 이름이 두 줄로 꺾이지 않게 */
+.tabs button, .account .ghost { white-space: nowrap; }
+@media (min-width: 821px) and (max-width: 1150px) {
+  .tabs { gap: 0; }
+  .tabs button { padding-left: 8px; padding-right: 8px; }
+  #role { display: none; }
+}
+@media (min-width: 821px) and (max-width: 880px) {
+  .tabs button { padding-left: 3px; padding-right: 3px; }
+}
 @media (max-width: 820px) {
   .page.home { display: block; }
   /* backdrop-filter가 있으면 아래 탭(fixed)이 막대 안에 갇혀서 끔 */
