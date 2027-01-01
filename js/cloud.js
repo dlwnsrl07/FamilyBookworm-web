@@ -4,6 +4,9 @@
 // - 만든 사람: 개인 저장소(private)의 'Family' 영역
 // - 참여한 가족: 공유 저장소(shared)의 'Family' 영역
 // - 레코드 종류 Item 하나: 이름 '모델종류.uuid', payload(JSON 바이트), image(사진·표지)
+//
+// 사진·파일(image 칸)은 웹에서 올릴 수 없습니다. Apple의 파일 서버(cws.icloud-content.com)가
+// icloud.com이 아닌 웹 주소의 올리기를 막아서(CORS) 언제나 NETWORK_ERROR가 납니다. 받기·보기는 됩니다.
 
 const CLOUDKIT_SCRIPT = 'https://cdn.apple-cloudkit.com/ck/2/cloudkit.js';
 const ZONE_NAME = 'Family';
@@ -71,7 +74,6 @@ function cloudError(error, what) {
   const reason = error?.reason ?? error?.message ?? String(error);
   const e = new Error(`${what}: ${reason}${code ? ` (${code})` : ''}`);
   e.code = code;
-  e.retryAfter = error?.retryAfter;
   return e;
 }
 
@@ -171,13 +173,10 @@ function textToBase64(text) {
 
 /**
  * 기록을 저장·삭제합니다. 앱의 SyncCodec과 같은 모양(payload JSON)으로 올리면 아이폰 앱이 받아서 넣어요.
- * @param saves [{ type, uuid, payload, isNew, blob }]  isNew면 새로 만들고, 아니면 고침 (나중에 저장한 쪽이 남음).
- *   blob(첨부 파일)이 있으면 같은 레코드의 image 칸에 함께 올림
+ * @param saves [{ type, uuid, payload, isNew }]  isNew면 새로 만들고, 아니면 고침 (나중에 저장한 쪽이 남음).
  * @param deletes ['종류.uuid', ...]
- * @param overwrite 새 항목이 이미 있어도 그대로 덮어씀 (끊긴 뒤 다시 올릴 때)
- * @returns {Map} 올린 파일의 주소 (레코드 이름 → 주소)
  */
-export async function saveItems(saves, deletes = [], { overwrite = false } = {}) {
+export async function saveItems(saves, deletes = []) {
   if (!familyZone) throw new Error('가족 기록 영역을 찾지 못했어요. 새로 받기를 눌러 주세요.');
   const zoneID = familyZone.zoneID;
   const toRecord = (item) => ({
@@ -186,11 +185,10 @@ export async function saveItems(saves, deletes = [], { overwrite = false } = {})
     zoneID,
     fields: {
       payload: { value: textToBase64(JSON.stringify(item.payload)), type: 'BYTES' },
-      ...(item.blob ? { image: { value: item.blob } } : {}),
     },
   });
-  const creates = saves.filter((s) => s.isNew && !overwrite).map(toRecord);
-  const updates = saves.filter((s) => !s.isNew || overwrite).map(toRecord);
+  const creates = saves.filter((s) => s.isNew).map(toRecord);
+  const updates = saves.filter((s) => !s.isNew).map(toRecord);
   const removes = deletes.map((recordName) => ({ recordName, zoneID }));
 
   const batch = familyZone.database.newRecordsBatch({ zoneID });
@@ -204,25 +202,4 @@ export async function saveItems(saves, deletes = [], { overwrite = false } = {})
     throw cloudError(error, '저장하기');
   }
   check(response, '저장하기');
-  const urls = new Map();
-  for (const record of response.records ?? []) {
-    const url = record?.fields?.image?.value?.downloadURL;
-    if (url) urls.set(record.recordName, url);
-  }
-  return urls;
-}
-
-/** 책 표지(이미지 파일)를 올립니다. 실패해도 책 정보는 그대로 남아요. */
-export async function saveImage(type, uuid, blob) {
-  if (!familyZone) return;
-  const zoneID = familyZone.zoneID;
-  const response = await familyZone.database.newRecordsBatch({ zoneID }).forceUpdate([{
-    recordType: itemRecordType,
-    recordName: `${type}.${uuid}`,
-    zoneID,
-    fields: { image: { value: blob } },
-  }]).commit();
-  check(response, '표지 올리기');
-  const record = response.records?.[0];
-  return record?.fields?.image?.value?.downloadURL ?? null;
 }

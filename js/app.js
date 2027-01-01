@@ -13,8 +13,7 @@ import * as material from './views/material.js';
 import { recordDetail } from './views/detail.js';
 import * as forms from './views/forms.js';
 import * as edit from './edit.js';
-import { shortError, uploadBatches } from './packupload.js';
-import { searchBooks, fetchCover } from './books.js';
+import { searchBooks } from './books.js';
 import { noteFor } from './stats.js';
 
 const VIEWS = { home, bookworm, study, stats, material };
@@ -177,9 +176,8 @@ async function commit(change, form = null) {
   const button = form?.querySelector('button[type="submit"]');
   const label = button?.textContent;
   if (button) { button.disabled = true; button.textContent = '저장하는 중…'; }
-  let urls = new Map();
   try {
-    if (!app.sample) urls = await cloud.saveItems(change.saves, change.deletes);
+    if (!app.sample) await cloud.saveItems(change.saves, change.deletes);
   } catch (error) {
     console.error(error);
     formError(form, `저장하지 못했어요. ${error?.message ?? error}\n인터넷 연결을 확인하고 다시 눌러 주세요.`);
@@ -187,20 +185,18 @@ async function commit(change, form = null) {
   } finally {
     if (button) { button.disabled = false; button.textContent = label; }
   }
-  applyChange(change, urls);
+  applyChange(change);
   render();
   toast(app.sample ? '샘플이라 이 화면에서만 바뀌어요 (iCloud에 저장 안 함)' : '저장했어요. 아이폰 앱을 열면 함께 보여요.');
   return true;
 }
 
 /** 저장한 것을 화면 데이터에 반영 */
-function applyChange(change, urls) {
+function applyChange(change) {
   for (const item of change.saves) {
     const key = `${item.type}.${item.uuid}`;
     const old = app.items.get(key);
-    // 방금 올린 파일은 iCloud 주소, 없으면(샘플) 이 화면에서만 쓰는 주소
-    const fileURL = item.blob ? urls.get(key) ?? URL.createObjectURL(item.blob) : null;
-    app.items.set(key, { type: item.type, uuid: item.uuid, payload: item.payload, imageURL: fileURL ?? item.imageURL ?? old?.imageURL ?? null });
+    app.items.set(key, { type: item.type, uuid: item.uuid, payload: item.payload, imageURL: item.imageURL ?? old?.imageURL ?? null });
   }
   for (const key of change.deletes) app.items.delete(key);
   app.data = buildData([...app.items.values()]);
@@ -245,7 +241,6 @@ function showSheet(sheet) {
       html = material.postDetail(ctx(), post);
       break;
     }
-    case 'packForm': html = material.packForm(sheet); break;
     case 'postForm': {
       const post = sheet.id ? app.data.posts.find((p) => p.uuid === sheet.id) : null;
       if (sheet.id && !post) { closeSheet(); return; }
@@ -493,9 +488,6 @@ const actions = {
   writePost() {
     showSheet({ type: 'postForm', id: null, category: app.states.material.category });
   },
-  openPack() {
-    showSheet({ type: 'packForm' });
-  },
   editPost(el) {
     showSheet({ type: 'postForm', id: el.dataset.id });
   },
@@ -639,22 +631,11 @@ const submits = {
       return;
     }
     if (!(await commit(result, form))) return;
-    // 표지: 찾은 책이면 표지 이미지를 함께 올려 봄 (안 되면 아이폰 앱에서 넣으면 돼요)
+    // 표지: 웹에서는 iCloud에 올릴 수 없어서 (cloud.js 설명) 지금 화면에서만 보여줌
     if (draft.thumbnail) {
       const key = `Book.${result.book.uuid}`;
       const item = app.items.get(key);
       if (item) item.imageURL = draft.thumbnail;
-      if (!app.sample) {
-        const blob = await fetchCover(draft.thumbnail);
-        if (blob) {
-          try {
-            const url = await cloud.saveImage('Book', result.book.uuid, blob);
-            if (url && item) item.imageURL = url;
-          } catch (error) {
-            console.warn('표지 올리기 실패', error);
-          }
-        }
-      }
       app.data = buildData([...app.items.values()]);
     }
     showSheet({ type: 'entry', bookID: result.book.uuid, kind: form.dataset.kind, memberID: currentMember().uuid });
@@ -686,67 +667,9 @@ const submits = {
       post: form.dataset.id ? findPost(form.dataset.id) ?? null : null, category: f.get('category'),
       member: app.data.members.find((m) => m.uuid === f.get('member')) ?? null,
       title: f.get('title'), content: f.get('content'), isPinned: f.get('isPinned') === 'on',
-      files: f.getAll('files').filter((x) => x.name), removedFileIDs: f.getAll('removeFile'),
+      removedFileIDs: f.getAll('removeFile'),
     });
     if (await commit(change, form)) showSheet({ type: 'post', id: change.uuid });
-  },
-  /** 글 묶음 파일: 먼저 확인하고(1), 한 번 더 누르면 조금씩 나눠 올림(2). 이미 있는 것은 건너뜀 */
-  async importPack(form) {
-    const button = form.querySelector('button[type="submit"]');
-    if (app.pack?.running) return;
-    if (!app.sheet?.summary) {
-      const file = new FormData(form).get('pack');
-      if (!file?.name) { formError(form, '묶음 파일을 골라 주세요.'); return; }
-      button.disabled = true;
-      button.textContent = '읽는 중…';
-      let plan;
-      try {
-        plan = edit.planPack(JSON.parse(await file.text()), new Set(app.items.keys()));
-      } catch (error) {
-        console.error(error);
-        plan = { error: '묶음 파일을 읽지 못했어요. 파일을 확인해 주세요.' };
-      }
-      button.disabled = false;
-      button.textContent = '확인하기';
-      if (plan.error) { formError(form, plan.error); return; }
-      app.pack = plan;
-      showSheet({ type: 'packForm', summary: plan.summary, sample: app.sample });
-      return;
-    }
-    const { batches } = app.pack;
-    app.pack.running = true;
-    let count = 0;
-    button.disabled = true;
-    const warn = (event) => event.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    try {
-      const failed = await uploadBatches(batches, async (batch, overwrite) => {
-        const saves = batch.map(edit.packItem);
-        return { saves, urls: app.sample ? new Map() : await cloud.saveItems(saves, [], { overwrite }) };
-      }, {
-        onSaved: (_, { saves, urls }) => { applyChange({ saves, deletes: [] }, urls); count += saves.length; },
-        onProgress: (done, total, again) => {
-          button.textContent = `${again ? '다시 연결하는 중…' : '올리는 중…'} ${done} / ${total}`;
-        },
-      });
-      app.pack = null;
-      render();
-      if (failed.length) {
-        showSheet({ type: 'packForm' });
-        formError(null, `${count}개를 올렸고 ${failed.length}개는 올리지 못했어요. 같은 파일을 다시 고르면 남은 것만 올려요.\n${failed.slice(0, 5).map((f) => f.payload.name ?? f.payload.title ?? '댓글').join(', ')}`);
-        return;
-      }
-      closeSheet();
-      toast(app.sample ? '샘플이라 이 화면에서만 보여요 (iCloud에 저장 안 함)' : '모두 올렸어요. 아이폰 앱을 열면 함께 보여요.');
-    } catch (error) {
-      console.error(error);
-      app.pack = null;
-      render();
-      showSheet({ type: 'packForm' });
-      formError(null, `${shortError(error)} 이번에 ${count}개까지 올렸어요.\n같은 파일을 다시 고르면 남은 것만 올려요.`);
-    } finally {
-      window.removeEventListener('beforeunload', warn);
-    }
   },
   async saveComment(form) {
     const post = findPost(form.dataset.id);

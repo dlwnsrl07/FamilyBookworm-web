@@ -1,7 +1,6 @@
 // 입시자료: 자료 목록, 글 보기(첨부 파일·댓글), 올리기 창 (앱 Views/Material과 같은 규칙)
 import { esc, monthDay } from '../util.js';
 import { MATERIAL_CATEGORIES, materialCategory, memberDisplayName } from '../model.js';
-import { MAX_FILE_COUNT } from '../edit.js';
 import { linked, photoNames, plainText, previewText, richText } from '../richtext.js';
 import { avatar, emptyBox } from './common.js';
 
@@ -66,7 +65,6 @@ export function render({ data, state: s }) {
     <div class="pills">${[['null', '전체'], ...MATERIAL_CATEGORIES.map((c) => [c.id, c.label])].map(([value, label]) =>
       `<button class="${value === (s.category ?? 'null') ? 'on' : ''}" data-action="set" data-key="category" data-value="${value}">${label}</button>`).join('')}</div>
     <input type="search" class="search post-search" placeholder="제목·내용·파일 이름 검색" value="${esc(s.search)}" data-input="search">
-    <div class="pack-link"><button class="ghost" data-action="openPack">글 묶음 가져오기</button></div>
     ${list.length ? list.map(card).join('') : emptyBox(data.posts.length ? '맞는 자료가 없어요.' : '아직 자료가 없어요. 입시 정보, 학교 안내, 문제지를 PDF나 사진과 함께 올려 보세요.')}
   </div>`;
 }
@@ -111,30 +109,6 @@ export function postDetail({ data, member }, post) {
     </form>`;
 }
 
-/** 글 묶음 가져오기 창 (summary가 있으면 올리기 전 마지막 확인) */
-export function packForm({ summary, sample }) {
-  if (!summary) {
-    return `<form data-submit="importPack">
-      <h2>글 묶음 가져오기</h2>
-      <p class="sub">미리 만들어 둔 글 묶음 파일(.json)의 글·사진·댓글을 한 번에 올려요. 고른 다음 개수를 먼저 보여 드려요.</p>
-      <input type="file" name="pack" accept=".json,application/json" aria-label="묶음 파일 고르기">
-      <p class="form-error" hidden></p>
-      <div class="form-foot"><span class="spacer"></span><button type="submit" class="primary">확인하기</button></div>
-    </form>`;
-  }
-  const total = summary.posts + summary.comments + summary.files;
-  return `<form data-submit="importPack">
-    <h2>글 묶음 가져오기</h2>
-    <div class="card">
-      <div>글 <b>${summary.posts}개</b> · 사진·파일 <b>${summary.files}개</b> (${sizeText(summary.bytes)}) · 댓글 <b>${summary.comments}개</b></div>
-      ${summary.skipped ? `<div class="sub">이미 있는 ${summary.skipped}개는 건너뛰어요.</div>` : ''}
-    </div>
-    <p class="sub">${sample ? '샘플이라 이 화면에서만 보이고 iCloud에는 저장하지 않아요.' : '가족 iCloud에 저장되고 가족 모두의 아이폰에 보여요. 끝날 때까지 이 창을 닫지 마세요.'}</p>
-    <p class="form-error" hidden></p>
-    <div class="form-foot"><span class="spacer"></span><button type="submit" class="primary" ${total ? '' : 'disabled'}>${total ? '모두 올리기' : '올릴 것이 없어요'}</button></div>
-  </form>`;
-}
-
 /** 올리기·고치기 창 */
 export function postForm({ data, member }, { post, category }) {
   const selected = post?.category ?? category ?? 'news';
@@ -149,12 +123,11 @@ export function postForm({ data, member }, { post, category }) {
       </div>
       <input class="wide" name="title" value="${esc(post?.title ?? '')}" placeholder="제목 (필수)">
       <textarea name="content" rows="6" placeholder="내용. 인터넷 주소를 붙여 넣으면 눌러서 열 수 있어요.">${esc(post?.content ?? '')}</textarea>
-      <div class="sub">글 중간에 사진을 넣으려면 한 줄에 [사진:파일이름]을 써 주세요. 예: [사진:사진 1.jpg]. 굵게는 &lt;b&gt;글자&lt;/b&gt;로 쓸 수 있어요.</div>
+      <div class="sub">앱에서 넣은 사진을 글 중간에 보이려면 한 줄에 [사진:파일이름]을 써 주세요. 예: [사진:사진 1.jpg]. 굵게는 &lt;b&gt;글자&lt;/b&gt;로 쓸 수 있어요.</div>
       <div class="card">
         <b>첨부 파일</b>
-        <div class="sub">PDF·사진·문서 등, 파일 하나에 20MB까지 ${MAX_FILE_COUNT}개. 여러 개를 한 번에 고를 수 있어요.</div>
+        <div class="sub">사진·PDF 같은 파일은 아이폰 앱에서 넣어 주세요. 글을 먼저 올리고 앱에서 '고치기'로 넣으면 돼요.</div>
         ${(post?.files ?? []).map((f) => `<label class="toggle file-remove"><input type="checkbox" name="removeFile" value="${f.uuid}"><span class="file-name">${esc(f.name)}</span><span class="nowrap sub">빼기</span></label>`).join('')}
-        <input type="file" name="files" multiple aria-label="첨부 파일 고르기">
       </div>
       <label class="toggle"><input type="checkbox" name="isPinned" ${post?.isPinned ? 'checked' : ''}> 맨 위에 고정</label>
       <p class="form-error" hidden></p>

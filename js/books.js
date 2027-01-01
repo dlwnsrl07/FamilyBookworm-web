@@ -79,16 +79,3 @@ export async function searchBooks(query, apiKey = '') {
   }
   return results;
 }
-
-/** 표지 이미지 받기 (안 되면 null) */
-export async function fetchCover(url) {
-  if (!url) return null;
-  try {
-    const response = await fetch(url, { referrerPolicy: 'no-referrer' });
-    if (!response.ok) return null;
-    const blob = await response.blob();
-    return blob.type.startsWith('image/') && blob.size > 1000 ? blob : null;
-  } catch {
-    return null;
-  }
-}

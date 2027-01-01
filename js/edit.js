@@ -367,10 +367,6 @@ export function deleteGoal(goal) {
 
 // ── 입시자료 (MaterialFormView, MaterialPostView) ──
 
-/** 파일 하나의 최대 크기와 글 하나에 넣는 최대 개수 (MaterialFile과 같음) */
-export const MAX_FILE_BYTES = 20 * 1024 * 1024;
-export const MAX_FILE_COUNT = 60;
-
 function postPayload(post) {
   return {
     memberID: post.member?.uuid ?? null, authorName: post.author, categoryRaw: post.category, title: post.title,
@@ -378,7 +374,7 @@ function postPayload(post) {
   };
 }
 
-/** @param input { post(기존 또는 null), category, member, title, content, isPinned, files(새 File들), removedFileIDs } */
+/** @param input { post(기존 또는 null), category, member, title, content, isPinned, removedFileIDs } — 파일 올리기는 아이폰 앱에서만 (cloud.js 설명) */
 export function savePost(input) {
   const { post, member } = input;
   if (!member && !post) return { error: '올린 사람을 골라 주세요.' };
@@ -386,25 +382,13 @@ export function savePost(input) {
   if (!title) return { error: '제목을 써 주세요.' };
   const removed = new Set(input.removedFileIDs ?? []);
   const old = post?.files ?? [];
-  const files = input.files ?? [];
-  const big = files.find((f) => f.size > MAX_FILE_BYTES);
-  if (big) return { error: `'${big.name}' 파일이 20MB보다 커서 올릴 수 없어요.` };
-  const empty = files.find((f) => f.size === 0);
-  if (empty) return { error: `'${empty.name}' 파일이 비어 있어요.` };
-  if (old.filter((f) => !removed.has(f.uuid)).length + files.length > MAX_FILE_COUNT) {
-    return { error: `파일은 글 하나에 ${MAX_FILE_COUNT}개까지 넣을 수 있어요.` };
-  }
 
   const uuid = post?.uuid ?? newID();
   const now = new Date();
-  const order = Math.max(-1, ...old.map((f) => f.sortOrder)) + 1;
   const saves = [{ type: 'MaterialPost', uuid, isNew: !post, payload: postPayload({
     member: member ?? null, author: member?.name ?? post.author, category: materialCategory(input.category).id, title,
     content: String(input.content ?? '').trim(), isPinned: !!input.isPinned, createdAt: post?.createdAt ?? now,
   }) }];
-  files.forEach((file, i) => saves.push({ type: 'MaterialFile', uuid: newID(), isNew: true, blob: file, payload: {
-    postID: uuid, name: file.name, byteCount: file.size, sortOrder: order + i, createdAt: toSwift(now),
-  } }));
   return { uuid, saves, deletes: old.filter((f) => removed.has(f.uuid)).map((f) => `MaterialFile.${f.uuid}`) };
 }
 
@@ -428,83 +412,4 @@ export function saveComment(post, member, text) {
 
 export function deleteComment(comment) {
   return { saves: [], deletes: [`MaterialComment.${comment.uuid}`] };
-}
-
-// ── 입시자료 글 묶음 가져오기 ──
-// { format: 'material-pack', version: 1, posts: [{ uuid, title, author, category, createdAt, content, isPinned,
-//   files: [{ uuid, name, byteCount, data(base64) }], comments: [{ uuid, author, content, createdAt }] }] }
-
-const UUID = /^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/;
-
-/**
- * 묶음 파일을 확인하고 나눠 올릴 순서를 만듭니다. 글 → 댓글 → 파일 순서로 올립니다.
- * @param existing 이미 있는 '종류.uuid' (다시 올리지 않음)
- */
-export function planPack(pack, existing) {
-  if (pack?.format !== 'material-pack' || pack.version !== 1 || !Array.isArray(pack.posts)) {
-    return { error: '입시자료 글 묶음 파일이 아니에요.' };
-  }
-  const posts = [];
-  const comments = [];
-  const files = [];
-  const now = new Date();
-  const when = (text) => { const d = new Date(text); return toSwift(isNaN(d) ? now : d); };
-  for (const p of pack.posts) {
-    const title = String(p.title ?? '').trim();
-    if (!UUID.test(p.uuid) || !title) return { error: '묶음 파일에 제목이나 번호가 없는 글이 있어요.' };
-    const list = p.files ?? [];
-    if (list.length > MAX_FILE_COUNT) return { error: `'${title}' 글에 파일이 ${MAX_FILE_COUNT}개보다 많아요.` };
-    posts.push({ type: 'MaterialPost', uuid: p.uuid, payload: {
-      memberID: null, authorName: String(p.author ?? ''), categoryRaw: materialCategory(p.category).id, title,
-      content: String(p.content ?? ''), isPinned: !!p.isPinned, createdAt: when(p.createdAt),
-    } });
-    for (const c of p.comments ?? []) {
-      if (!UUID.test(c.uuid)) return { error: `'${title}' 글의 댓글을 읽지 못했어요.` };
-      comments.push({ type: 'MaterialComment', uuid: c.uuid, payload: {
-        postID: p.uuid, memberID: null, authorName: String(c.author ?? ''), content: String(c.content ?? ''), createdAt: when(c.createdAt),
-      } });
-    }
-    for (const [i, f] of list.entries()) {
-      if (!UUID.test(f.uuid) || !f.name || !f.data) return { error: `'${title}' 글의 파일을 읽지 못했어요.` };
-      const byteCount = Math.floor(f.data.length / 4) * 3 - (f.data.match(/=*$/)[0].length);
-      if (byteCount > MAX_FILE_BYTES) return { error: `'${f.name}' 파일이 20MB보다 커요.` };
-      files.push({ type: 'MaterialFile', uuid: f.uuid, base64: f.data, payload: {
-        postID: p.uuid, name: String(f.name), byteCount, sortOrder: i, createdAt: when(p.createdAt),
-      } });
-    }
-  }
-  const isNew = (item) => !existing.has(`${item.type}.${item.uuid}`);
-  const fresh = [posts, comments, files].map((list) => list.filter(isNew));
-  const summary = { posts: fresh[0].length, comments: fresh[1].length, files: fresh[2].length,
-    skipped: posts.length + comments.length + files.length - fresh.reduce((n, x) => n + x.length, 0),
-    bytes: fresh[2].reduce((n, f) => n + f.payload.byteCount, 0) };
-  // iCloud 한 번에 올리는 양 제한: 개수 100개, 글자 700KB, 파일 5개·4MB
-  const batches = [];
-  for (const list of fresh) {
-    let batch = [];
-    let size = 0;
-    for (const item of list) {
-      const isFile = item.type === 'MaterialFile';
-      const bytes = isFile ? item.payload.byteCount : JSON.stringify(item.payload).length * 3;
-      if (batch.length && (batch.length >= (isFile ? 5 : 100) || size + bytes > (isFile ? 4_000_000 : 700_000))) {
-        batches.push(batch);
-        batch = [];
-        size = 0;
-      }
-      batch.push(item);
-      size += bytes;
-    }
-    if (batch.length) batches.push(batch);
-  }
-  return { summary, batches };
-}
-
-const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', pdf: 'application/pdf' };
-
-/** 올릴 때 파일 내용을 풀어서 저장 항목으로 */
-export function packItem({ base64, ...item }) {
-  if (!base64) return { ...item, isNew: true };
-  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-  const type = MIME[item.payload.name.split('.').pop().toLowerCase()] ?? 'application/octet-stream';
-  return { ...item, isNew: true, blob: new Blob([bytes], { type }) };
 }

@@ -329,7 +329,6 @@ dialog .post-head { padding-right: 40px; }
 .post-content, .comment .pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .post-content { line-height: 1.65; }
 .post-photo { display: block; max-width: 100%; height: auto; margin: 8px 0; border-radius: 8px; }
-.pack-link { text-align: right; margin: -4px 0 6px; }
 .rich-b { font-weight: 700; }
 .rich-c { color: var(--c); }
 @media (prefers-color-scheme: dark) { .rich-c { color: color-mix(in srgb, var(--c) 50%, white); } }
