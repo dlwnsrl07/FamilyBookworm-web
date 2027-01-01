@@ -13,6 +13,7 @@ import * as material from './views/material.js';
 import { recordDetail } from './views/detail.js';
 import * as forms from './views/forms.js';
 import * as edit from './edit.js';
+import { shortError, uploadBatches } from './packupload.js';
 import { searchBooks, fetchCover } from './books.js';
 import { noteFor } from './stats.js';
 
@@ -714,17 +715,27 @@ const submits = {
     }
     const { batches } = app.pack;
     app.pack.running = true;
+    let count = 0;
     button.disabled = true;
     const warn = (event) => event.preventDefault();
     window.addEventListener('beforeunload', warn);
     try {
-      for (const [i, batch] of batches.entries()) {
-        button.textContent = `올리는 중… ${Math.round((i / batches.length) * 100)}%`;
-        const change = { saves: batch.map(edit.packItem), deletes: [] };
-        applyChange(change, app.sample ? new Map() : await cloud.saveItems(change.saves));
-      }
+      const failed = await uploadBatches(batches, async (batch, overwrite) => {
+        const saves = batch.map(edit.packItem);
+        return { saves, urls: app.sample ? new Map() : await cloud.saveItems(saves, [], { overwrite }) };
+      }, {
+        onSaved: (_, { saves, urls }) => { applyChange({ saves, deletes: [] }, urls); count += saves.length; },
+        onProgress: (done, total, again) => {
+          button.textContent = `${again ? '다시 연결하는 중…' : '올리는 중…'} ${done} / ${total}`;
+        },
+      });
       app.pack = null;
       render();
+      if (failed.length) {
+        showSheet({ type: 'packForm' });
+        formError(null, `${count}개를 올렸고 ${failed.length}개는 올리지 못했어요. 같은 파일을 다시 고르면 남은 것만 올려요.\n${failed.slice(0, 5).map((f) => f.payload.name ?? f.payload.title ?? '댓글').join(', ')}`);
+        return;
+      }
       closeSheet();
       toast(app.sample ? '샘플이라 이 화면에서만 보여요 (iCloud에 저장 안 함)' : '모두 올렸어요. 아이폰 앱을 열면 함께 보여요.');
     } catch (error) {
@@ -732,7 +743,7 @@ const submits = {
       app.pack = null;
       render();
       showSheet({ type: 'packForm' });
-      formError(null, `올리다가 멈췄어요. ${error?.message ?? error}\n새로 받기를 누른 다음 같은 파일을 다시 고르면 남은 것만 올려요.`);
+      formError(null, `${shortError(error)} 이번에 ${count}개까지 올렸어요.\n같은 파일을 다시 고르면 남은 것만 올려요.`);
     } finally {
       window.removeEventListener('beforeunload', warn);
     }

@@ -478,7 +478,7 @@ export function planPack(pack, existing) {
   const summary = { posts: fresh[0].length, comments: fresh[1].length, files: fresh[2].length,
     skipped: posts.length + comments.length + files.length - fresh.reduce((n, x) => n + x.length, 0),
     bytes: fresh[2].reduce((n, f) => n + f.payload.byteCount, 0) };
-  // iCloud 한 번에 올리는 양 제한: 개수 100개, 글자 700KB, 파일 10개·10MB
+  // iCloud 한 번에 올리는 양 제한: 개수 100개, 글자 700KB, 파일 5개·4MB
   const batches = [];
   for (const list of fresh) {
     let batch = [];
@@ -486,7 +486,7 @@ export function planPack(pack, existing) {
     for (const item of list) {
       const isFile = item.type === 'MaterialFile';
       const bytes = isFile ? item.payload.byteCount : JSON.stringify(item.payload).length * 3;
-      if (batch.length && (batch.length >= (isFile ? 10 : 100) || size + bytes > (isFile ? 10_000_000 : 700_000))) {
+      if (batch.length && (batch.length >= (isFile ? 5 : 100) || size + bytes > (isFile ? 4_000_000 : 700_000))) {
         batches.push(batch);
         batch = [];
         size = 0;

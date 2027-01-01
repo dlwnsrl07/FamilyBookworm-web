@@ -71,6 +71,7 @@ function cloudError(error, what) {
   const reason = error?.reason ?? error?.message ?? String(error);
   const e = new Error(`${what}: ${reason}${code ? ` (${code})` : ''}`);
   e.code = code;
+  e.retryAfter = error?.retryAfter;
   return e;
 }
 
@@ -173,9 +174,10 @@ function textToBase64(text) {
  * @param saves [{ type, uuid, payload, isNew, blob }]  isNew면 새로 만들고, 아니면 고침 (나중에 저장한 쪽이 남음).
  *   blob(첨부 파일)이 있으면 같은 레코드의 image 칸에 함께 올림
  * @param deletes ['종류.uuid', ...]
+ * @param overwrite 새 항목이 이미 있어도 그대로 덮어씀 (끊긴 뒤 다시 올릴 때)
  * @returns {Map} 올린 파일의 주소 (레코드 이름 → 주소)
  */
-export async function saveItems(saves, deletes = []) {
+export async function saveItems(saves, deletes = [], { overwrite = false } = {}) {
   if (!familyZone) throw new Error('가족 기록 영역을 찾지 못했어요. 새로 받기를 눌러 주세요.');
   const zoneID = familyZone.zoneID;
   const toRecord = (item) => ({
@@ -187,15 +189,20 @@ export async function saveItems(saves, deletes = []) {
       ...(item.blob ? { image: { value: item.blob } } : {}),
     },
   });
-  const creates = saves.filter((s) => s.isNew).map(toRecord);
-  const updates = saves.filter((s) => !s.isNew).map(toRecord);
+  const creates = saves.filter((s) => s.isNew && !overwrite).map(toRecord);
+  const updates = saves.filter((s) => !s.isNew || overwrite).map(toRecord);
   const removes = deletes.map((recordName) => ({ recordName, zoneID }));
 
   const batch = familyZone.database.newRecordsBatch({ zoneID });
   if (creates.length) batch.create(creates);
   if (updates.length) batch.forceUpdate(updates);
   if (removes.length) batch.forceDelete(removes);
-  const response = await batch.commit();
+  let response;
+  try {
+    response = await batch.commit();
+  } catch (error) {
+    throw cloudError(error, '저장하기');
+  }
   check(response, '저장하기');
   const urls = new Map();
   for (const record of response.records ?? []) {
